@@ -35,7 +35,7 @@ testSource rules (fixed interface with the test runner):
   ReentrantCaller caller = deployReentrantCaller(address(target), secondCall);
   caller.execute{value: x}(setupCall);
   secondCall is the call that must not be reentered, setupCall is the first call, and x is the AVAX sent with it (0.1 to 1 ether). After execute, assert two things: (1) assertLe that the caller holds no more AVAX than it deposited, and (2) assertGe that the bank still holds at least the honest user's full 10 ether. Do not wrap execute in vm.expectRevert — under NO_REENTRANCY execute must succeed and the asserts must hold. Never invent your own receive()/attacker contract.
-- Complete pattern to adapt (invented names Vault / put / take / OthersFundsStay — never copy these identifiers; adapt deposit/withdraw names AND initData to the real source). This Vault has no initialize, so initData is "". If the real contract has initialize, replace "" with abi.encodeCall(RealName.initialize, (...)). Keep the honest 10 ether seed and the two asserts:
+- Complete pattern to adapt (invented names Vault / put / take / OthersFundsStay — never copy these identifiers). Harness deploys behind a proxy: if the source has initialize(), initData MUST be abi.encodeCall(...initialize, (...)); using "" leaves NotInitialized and every call reverts. Keep the honest 10 ether seed and the two asserts:
 \`\`\`
 // SPDX-License-Identifier: MIT
 pragma solidity 0.8.28;
@@ -47,7 +47,11 @@ contract OthersFundsStayPropertyTest is Harness {
     Vault private vault;
 
     function setUp() public {
-        vault = Vault(payable(deployTarget(type(Vault).creationCode, "")));
+        address deployed = deployTarget(
+            type(Vault).creationCode,
+            abi.encodeCall(Vault.initialize, ())
+        );
+        vault = Vault(payable(deployed));
         address honest = makeAddr("honest");
         vm.deal(honest, 10 ether);
         vm.prank(honest);
