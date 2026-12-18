@@ -1,0 +1,7 @@
+{
+  "id": "018",
+  "name": "stretch-fund",
+  "category": "crowdfunding",
+  "hasBug": true,
+  "description": "Native AVAX campaign: after the deadline, if the goal is met, the creator may claim the raised funds."
+}

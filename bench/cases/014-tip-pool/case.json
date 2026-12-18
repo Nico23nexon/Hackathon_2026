@@ -1,0 +1,7 @@
+{
+  "id": "014",
+  "name": "tip-pool",
+  "category": "bank",
+  "hasBug": true,
+  "description": "Native AVAX tip pool: each tip credits the caller, and withdrawAll pays only that caller's credited tips."
+}

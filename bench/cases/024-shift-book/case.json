@@ -1,0 +1,7 @@
+{
+  "id": "024",
+  "name": "shift-book",
+  "category": "payroll",
+  "hasBug": false,
+  "description": "Native AVAX shift payroll: the employer funds the book, sets a wage, and pay sends that wage to the employee."
+}

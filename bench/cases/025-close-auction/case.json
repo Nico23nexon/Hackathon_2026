@@ -1,0 +1,7 @@
+{
+  "id": "025",
+  "name": "close-auction",
+  "category": "auction",
+  "hasBug": true,
+  "description": "Native AVAX closing auction: a higher bid refunds the previous bidder, and settle pays the seller the winning bid after endTime."
+}

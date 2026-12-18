@@ -1,0 +1,7 @@
+{
+  "id": "026",
+  "name": "vest-drop",
+  "category": "staking",
+  "hasBug": true,
+  "description": "Native AVAX vest drop: grant credits the caller, and claim pays that vested amount once."
+}

@@ -1,0 +1,7 @@
+{
+  "id": "029",
+  "name": "rain-split",
+  "category": "splitter",
+  "hasBug": false,
+  "description": "Native AVAX rain splitter: a payment divisible by four sends three quarters to the major recipient and one quarter to the minor recipient."
+}

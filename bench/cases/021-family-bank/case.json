@@ -1,0 +1,7 @@
+{
+  "id": "021",
+  "name": "family-bank",
+  "category": "bank",
+  "hasBug": true,
+  "description": "Native AVAX family bank: deposit credits the caller, and a caller may pull only from their own credited balance."
+}

@@ -1,0 +1,7 @@
+{
+  "id": "019",
+  "name": "trio-split",
+  "category": "splitter",
+  "hasBug": true,
+  "description": "Native AVAX three-way splitter: a payment divisible by three is split equally among the three recipients set in initialize."
+}

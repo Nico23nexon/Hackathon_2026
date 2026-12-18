@@ -1,0 +1,7 @@
+{
+  "id": "031",
+  "name": "coin-cell",
+  "category": "bank",
+  "hasBug": false,
+  "description": "Native AVAX coin cell: deposit credits the caller, and withdraw pays only up to that credited balance."
+}

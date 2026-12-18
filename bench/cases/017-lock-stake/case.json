@@ -1,0 +1,7 @@
+{
+  "id": "017",
+  "name": "lock-stake",
+  "category": "staking",
+  "hasBug": false,
+  "description": "Native AVAX locked stake: stakes stay locked until unlockTime, then each staker may withdraw only their own stake once."
+}

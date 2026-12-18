@@ -1,0 +1,7 @@
+{
+  "id": "028",
+  "name": "fee-till",
+  "category": "vault",
+  "hasBug": true,
+  "description": "Native AVAX fee till: users deposit, and only the owner may collect the one-ether fee or withdraw remaining funds."
+}

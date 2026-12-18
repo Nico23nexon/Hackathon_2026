@@ -1,0 +1,7 @@
+{
+  "id": "030",
+  "name": "trial-plan",
+  "category": "subscription",
+  "hasBug": true,
+  "description": "Native AVAX trial plan: subscribe records the payment, and cancel refunds only the amount the subscriber paid."
+}

@@ -1,0 +1,7 @@
+{
+  "id": "027",
+  "name": "prize-pot",
+  "category": "auction",
+  "hasBug": true,
+  "description": "Native AVAX prize pot: players enter with a payment, and award pays the pot only to a recorded entrant chosen as winner."
+}

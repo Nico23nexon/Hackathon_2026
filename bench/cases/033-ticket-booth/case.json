@@ -1,0 +1,7 @@
+{
+  "id": "033",
+  "name": "ticket-booth",
+  "category": "subscription",
+  "hasBug": false,
+  "description": "Native AVAX ticket booth: buy charges the listed price, records a ticket for the buyer, and forwards the payment to the seller."
+}

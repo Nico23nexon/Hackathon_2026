@@ -1,0 +1,7 @@
+{
+  "id": "016",
+  "name": "dutch-sale",
+  "category": "auction",
+  "hasBug": true,
+  "description": "Native AVAX sale: the first buyer who pays at least the listed price completes the sale and the seller receives that payment."
+}

@@ -1,0 +1,7 @@
+{
+  "id": "032",
+  "name": "bounty-desk",
+  "category": "escrow",
+  "hasBug": true,
+  "description": "Native AVAX bounty desk: a poster funds a bounty for a named hunter, and claim pays that bounty to the hunter."
+}

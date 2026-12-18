@@ -1,0 +1,7 @@
+{
+  "id": "015",
+  "name": "spend-cap",
+  "category": "vault",
+  "hasBug": true,
+  "description": "Native AVAX capped vault: the owner may withdraw, and each withdrawal must stay at or below the cap set in initialize."
+}

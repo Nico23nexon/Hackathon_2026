@@ -1,0 +1,7 @@
+{
+  "id": "022",
+  "name": "break-vault",
+  "category": "vault",
+  "hasBug": true,
+  "description": "Native AVAX owner vault: anyone may deposit, and only the owner set in initialize may empty the vault."
+}

@@ -1,0 +1,7 @@
+{
+  "id": "020",
+  "name": "month-pass",
+  "category": "subscription",
+  "hasBug": false,
+  "description": "Native AVAX monthly pass: a subscriber pays the price up front, may cancel for a full refund, or the merchant may settle the payment."
+}
