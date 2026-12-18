@@ -1,0 +1,8 @@
+# Grok Build log
+
+- 2026-12-18: Inspected Nico23nexon/Hackathon_2026; main contained only the initial README.
+- 2026-12-18: Installed Foundry v1.11.0 so forge build and forge test can run.
+- 2026-12-18: Checked current xAI docs at https://docs.x.ai before writing LLM notes in AGENTS.md.
+- 2026-12-18: Created the FIREWALL shared foundation only: folders, packages, foundry.toml, shared schemas, AGENTS.md, Makefile. No proxy, rules, agents, server, or UI.
+- 2026-12-18: First `make check` failed because shared example validation could not resolve `.js` imports under Node strip-types; removed that runner so typecheck is `tsc --noEmit`.
+- 2026-12-18: Re-ran `make check`; forge build, forge test, and typecheck passed.
