@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import type { BankBalances } from "./banks.js";
 import { DefenderError, fetchState } from "./defender-api.js";
 
@@ -6,6 +6,7 @@ export function useBalances(): {
   balances: BankBalances;
   loading: boolean;
   error: string | null;
+  clearError: () => void;
 } {
   const [balances, setBalances] = useState<BankBalances>({
     unprotectedWei: null,
@@ -33,5 +34,9 @@ export function useBalances(): {
     return () => controller.abort();
   }, []);
 
-  return { balances, loading, error };
+  const clearError = useCallback(() => {
+    setError(null);
+  }, []);
+
+  return { balances, loading, error, clearError };
 }

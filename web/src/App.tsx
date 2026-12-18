@@ -8,7 +8,7 @@ import { useLiveRun } from "./use-live-run.js";
 import { useStepClock } from "./use-step-clock.js";
 
 export function App() {
-  const { balances: loaded, error: balanceError } = useBalances();
+  const { balances: loaded, error: balanceError, clearError } = useBalances();
   const [seed, setSeed] = useState<BankBalances>({
     unprotectedWei: null,
     protectedWei: null,
@@ -25,8 +25,11 @@ export function App() {
 
   const hasSeedBalances = seed.unprotectedWei !== null && seed.protectedWei !== null;
   const hasLoadedBalances = loaded.unprotectedWei !== null && loaded.protectedWei !== null;
-  // Soft note while GET /state is missing; balances still come from live events. Cleared once
-  // /state (or a successful start refresh) provides balances — never a large red banner (#20).
+  // A later successful GET /state drops the page-load failure (#20). Until then the
+  // failure stays a one-line note, never the red banner.
+  useEffect(() => {
+    if (hasSeedBalances || hasLoadedBalances) clearError();
+  }, [hasSeedBalances, hasLoadedBalances, clearError]);
   const stateMissing = Boolean(balanceError) && !hasSeedBalances && !hasLoadedBalances;
 
   return (
