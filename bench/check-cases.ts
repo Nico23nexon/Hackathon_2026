@@ -72,8 +72,8 @@ const folders = readdirSync(casesDir)
   .filter((name) => /^\d{3}-/.test(name))
   .sort();
 
-if (folders.length !== 3) {
-  console.error(`expected exactly 3 cases, found ${folders.length}`);
+if (folders.length === 0) {
+  console.error("no cases found");
   process.exit(1);
 }
 

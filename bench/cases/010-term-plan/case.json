@@ -1,0 +1,7 @@
+{
+  "id": "010",
+  "name": "term-plan",
+  "category": "subscription",
+  "hasBug": true,
+  "description": "Native AVAX subscription: a subscriber pays the plan price up front and may cancel to receive that payment back before the merchant settles."
+}

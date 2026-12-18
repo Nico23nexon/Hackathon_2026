@@ -1,0 +1,7 @@
+{
+  "id": "009",
+  "name": "pair-splitter",
+  "category": "splitter",
+  "hasBug": false,
+  "description": "Native AVAX splitter: split sends half of an even payment to each of the two recipients set in initialize."
+}

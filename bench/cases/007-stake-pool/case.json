@@ -1,0 +1,7 @@
+{
+  "id": "007",
+  "name": "stake-pool",
+  "category": "staking",
+  "hasBug": true,
+  "description": "Native AVAX stake pool: stake credits the caller, and unstake returns that stake once."
+}

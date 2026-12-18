@@ -1,0 +1,7 @@
+{
+  "id": "005",
+  "name": "wage-book",
+  "category": "payroll",
+  "hasBug": true,
+  "description": "Native AVAX payroll: the employer funds the book, sets each employee wage, and pay sends that wage to the employee."
+}

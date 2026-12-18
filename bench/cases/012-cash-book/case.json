@@ -1,0 +1,7 @@
+{
+  "id": "012",
+  "name": "cash-book",
+  "category": "bank",
+  "hasBug": true,
+  "description": "Native AVAX cash book: deposit credits the caller, and withdraw pays only up to that credited balance."
+}

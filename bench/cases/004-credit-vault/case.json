@@ -1,0 +1,7 @@
+{
+  "id": "004",
+  "name": "credit-vault",
+  "category": "vault",
+  "hasBug": true,
+  "description": "Native AVAX credit vault: each deposit adds to the caller's credit, and withdraw pays out up to that credit."
+}

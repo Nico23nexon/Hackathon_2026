@@ -1,0 +1,7 @@
+{
+  "id": "008",
+  "name": "goal-fund",
+  "category": "crowdfunding",
+  "hasBug": true,
+  "description": "Native AVAX crowdfunding: contributors fund a goal until the deadline; if the goal is missed, refund returns each contributor's own amount."
+}

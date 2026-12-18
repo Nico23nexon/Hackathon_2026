@@ -1,0 +1,7 @@
+{
+  "id": "011",
+  "name": "guard-vault",
+  "category": "vault",
+  "hasBug": true,
+  "description": "Native AVAX owned vault: initialize sets the owner, anyone may deposit, and only the current owner may change owner or withdraw."
+}

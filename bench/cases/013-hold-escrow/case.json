@@ -1,0 +1,7 @@
+{
+  "id": "013",
+  "name": "hold-escrow",
+  "category": "escrow",
+  "hasBug": false,
+  "description": "Native AVAX hold escrow: the payer opens a deal for a payee, release pays the payee, and refund returns the funds to the payer while the deal is open."
+}

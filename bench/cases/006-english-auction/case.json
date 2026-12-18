@@ -1,0 +1,7 @@
+{
+  "id": "006",
+  "name": "english-auction",
+  "category": "auction",
+  "hasBug": false,
+  "description": "Native AVAX English auction: a higher bid refunds the previous bidder, and settle pays the seller the winning bid after endTime."
+}
