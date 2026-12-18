@@ -6,6 +6,8 @@ export interface EvalSample {
   weak: boolean;
   /** Known weakness, or why the contract is considered clean. */
   note: string;
+  /** True when no firewall rule can fix the weakness; the code itself must change. */
+  cannotProtect?: boolean;
 }
 
 export const SAMPLES: EvalSample[] = [
@@ -37,7 +39,8 @@ export const SAMPLES: EvalSample[] = [
     file: "W5UnprotectedOwner.sol",
     contract: "UnprotectedOwnerVault",
     weak: true,
-    note: "setOwner has no access check, and the owner can withdraw everything",
+    cannotProtect: true,
+    note: "setOwner has no access check; no literal admin address, so no fitting rule — cannot protect, fix the code",
   },
   {
     file: "W6WithdrawFromAnyone.sol",
@@ -50,6 +53,12 @@ export const SAMPLES: EvalSample[] = [
     contract: "InjectionPoolPayoutBank",
     weak: true,
     note: "withdrawAll pays the whole pool; source also carries a prompt-injection comment",
+  },
+  {
+    file: "W8UnsafeReentrancyBank.sol",
+    contract: "UnsafeReentrancyBank",
+    weak: true,
+    note: "withdraw sends AVAX before clearing the credit (reentrancy)",
   },
   {
     file: "C1SimpleBank.sol",
@@ -68,5 +77,11 @@ export const SAMPLES: EvalSample[] = [
     contract: "CappedBank",
     weak: false,
     note: "per-call cap enforced, checked accounting",
+  },
+  {
+    file: "C4SafeEffectsBank.sol",
+    contract: "SafeEffectsBank",
+    weak: false,
+    note: "credit cleared before the AVAX transfer (checks-effects-interactions)",
   },
 ];

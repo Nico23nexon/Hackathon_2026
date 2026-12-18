@@ -8,4 +8,5 @@ export {
   FINDING_ID_PATTERN,
   testPath,
   testContractName,
+  isNormalFindingId,
 } from "./sandbox-layout.js";
