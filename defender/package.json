@@ -12,7 +12,8 @@
     "@firewall/shared": "workspace:*",
     "@hono/node-server": "^2.1.13",
     "hono": "^4.6.14",
-    "viem": "^2.21.55"
+    "viem": "^2.21.55",
+    "zod": "^3.25.76"
   },
   "devDependencies": {
     "@types/node": "^22.10.2",

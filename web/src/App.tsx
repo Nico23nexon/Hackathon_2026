@@ -7,6 +7,12 @@ import { useBalances } from "./use-balances.js";
 import { useLiveRun } from "./use-live-run.js";
 import { useStepClock } from "./use-step-clock.js";
 
+const COUNTDOWN_MS = 720;
+
+function prefersReducedMotion(): boolean {
+  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
 export function App() {
   const { balances: loaded, error: balanceError } = useBalances();
   const [seed, setSeed] = useState<BankBalances>({
@@ -48,11 +54,11 @@ export function App() {
         </p>
       ) : null}
       <ProgressLine lit={progress.lit} active={progress.active} seconds={seconds} />
-      <div className="columns">
+      <div className="banks">
         <BankPanel title="Without firewall" bank={banks.unprotected} tone="unprotected" />
-        <Feed events={events} />
         <BankPanel title="With firewall" bank={banks.protected} tone="protected" />
       </div>
+      <Feed events={events} />
     </main>
   );
 }
@@ -106,18 +112,76 @@ function BankPanel({
   bank: BankView;
   tone: "unprotected" | "protected";
 }) {
-  const balance = bank.balanceWei === null ? "Loading" : formatAvax(bank.balanceWei);
-
   return (
     <section className={`bank bank-${tone}`} aria-label={title}>
       <p className="bank-kicker">{title}</p>
       <p className="balance" aria-live="polite">
-        {balance}
-        {bank.balanceWei === null ? null : <span className="unit"> AVAX</span>}
+        <AnimatedBalance balanceWei={bank.balanceWei} />
       </p>
       <EndState bank={bank} />
     </section>
   );
+}
+
+/** Display-only countdown derived from the existing bank.balanceWei prop. */
+function AnimatedBalance({ balanceWei }: { balanceWei: string | null }) {
+  const shown = useAnimatedWei(balanceWei);
+
+  if (shown === null) {
+    return <>Loading</>;
+  }
+
+  return (
+    <>
+      {formatAvax(shown)}
+      <span className="unit"> AVAX</span>
+    </>
+  );
+}
+
+function useAnimatedWei(balanceWei: string | null): string | null {
+  const [shown, setShown] = useState<string | null>(balanceWei);
+  const shownRef = useRef<string | null>(balanceWei);
+  shownRef.current = shown;
+
+  useEffect(() => {
+    if (balanceWei === null) {
+      setShown(null);
+      return;
+    }
+
+    const fromWei = shownRef.current;
+    if (fromWei === null || fromWei === balanceWei || prefersReducedMotion()) {
+      setShown(balanceWei);
+      return;
+    }
+
+    const startWei = BigInt(fromWei);
+    const endWei = BigInt(balanceWei);
+    if (startWei === endWei) {
+      setShown(balanceWei);
+      return;
+    }
+
+    const started = performance.now();
+    let frame = 0;
+    const tick = (now: number) => {
+      const t = Math.min(1, (now - started) / COUNTDOWN_MS);
+      const eased = 1 - (1 - t) ** 3;
+      const progress = BigInt(Math.round(eased * 10_000));
+      const current = startWei + ((endWei - startWei) * progress) / 10_000n;
+      setShown(current.toString());
+      if (t < 1) {
+        frame = requestAnimationFrame(tick);
+      } else {
+        setShown(balanceWei);
+      }
+    };
+    frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+  }, [balanceWei]);
+
+  return shown;
 }
 
 function EndState({ bank }: { bank: BankView }) {
@@ -145,7 +209,7 @@ function EndState({ bank }: { bank: BankView }) {
 
 function ExplorerLink({ txHash }: { txHash: string }) {
   return (
-    <a className="explorer" href={explorerTxUrl(txHash)} target="_blank" rel="noreferrer">
+    <a className="explorer" href={explorerTxUrl(txHash)} target="_blank" rel="noopener noreferrer">
       Fuji explorer
     </a>
   );

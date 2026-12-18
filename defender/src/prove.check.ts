@@ -92,9 +92,22 @@ async function main(): Promise<void> {
   assert.equal(resA.attempts, 1);
   assert.equal(resA.propertiesHold, true);
   assert.equal(resA.normalUseWorks, true);
-  assert.ok(eventsA.some((e) => e.target === "unprotected" && e.status === "failed"));
-  assert.ok(eventsA.some((e) => e.target === "protected" && e.status === "passed"));
-  console.log("ok prove case (a): passed on attempt 1");
+  const stepsA = eventsA.map((e) => e.step).filter((s): s is NonNullable<typeof s> => s !== undefined);
+  for (const required of ["read_contract", "write_test", "find_bug", "pick_rule", "prove"] as const) {
+    assert.ok(stepsA.includes(required), `expected step ${required} in ${JSON.stringify(stepsA)}`);
+  }
+  assert.ok(
+    eventsA.some(
+      (e) =>
+        e.step === "find_bug" &&
+        e.target === "unprotected" &&
+        e.status === "failed" &&
+        e.message.includes(sampleBankFindings[0]!.property),
+    ),
+    "expected find_bug event with plain-English property sentence",
+  );
+  assert.ok(eventsA.some((e) => e.step === "prove" && e.target === "protected" && e.status === "passed"));
+  console.log("ok prove case (a): passed on attempt 1 with all steps and property sentence");
 
   // (b) Empty rules first, then NO_REENTRANCY after feedback -> passed in 2 attempts
   let seenFeedbackB: string | undefined;
@@ -196,7 +209,8 @@ async function main(): Promise<void> {
   );
   ProofResultSchema.parse(resF);
   assert.equal(resF.passed, true);
-  assert.equal(resF.attempts, 2);
+  // attempts counts protected proof rounds only (test rewrites before rules do not inflate it).
+  assert.equal(resF.attempts, 1);
   const unprotectedPropEvents = eventsF.filter(
     (e) => e.target === "unprotected" && e.message.includes("reentrancy-solvency"),
   );

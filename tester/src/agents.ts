@@ -1,4 +1,4 @@
-import { FindingSchema, RuleSchema, type Finding, type Rule } from "@firewall/shared";
+import { FindingSchema, MAX_SOURCE_CHARS, RuleSchema, type Finding, type Rule } from "@firewall/shared";
 import { toFunctionSelector } from "viem";
 import { callGrokStructured } from "./grok.js";
 import { FINDINGS_OUTPUT_SCHEMA, RULES_OUTPUT_SCHEMA } from "./output-schemas.js";
@@ -16,8 +16,10 @@ import {
   testContractName,
 } from "./sandbox-layout.js";
 
-const MAX_SOURCE_CHARS = 60_000;
 const MAX_ATTEMPTS = 2;
+
+/** Foundry cheatcode address (Vm / hevm). */
+const VM_ADDRESS = "0x7109709ecfa91a80626ff3989d68f67f5b1dd12d";
 
 /** The model answered, but the answer failed validation. Its message is fed back on retry. */
 export class AgentOutputError extends Error {
@@ -33,12 +35,71 @@ const FORBIDDEN_IN_TEST: Array<[RegExp, string]> = [
   [/\bvm\s*\.\s*(\w*Fork\w*|rpc\w*|makePersistent)\b/, "fork and RPC cheatcodes are not allowed"],
   [/\bvm\s*\.\s*(\w*[bB]roadcast\w*)\b/, "broadcast cheatcodes are not allowed"],
   [/\bvm\s*\.\s*etch\b/, "vm.etch is not allowed"],
+  [/\bvm\s*\.\s*(sleep|unixTime|prompt)\b/, "vm.sleep/unixTime/prompt are not allowed"],
+  [/\b(Vm|VmSafe)\s*(constant|immutable|private|internal|public| )\s*\w+\s*=/, "Vm/VmSafe type aliasing is not allowed"],
+  [/hevm\s+cheat\s+code/i, "hevm cheat code is not allowed"],
+  [new RegExp(VM_ADDRESS, "i"), "Foundry cheatcode address is not allowed"],
   [/\bassembly\b/, "inline assembly is not allowed"],
   [/\bselfdestruct\b/, "selfdestruct is not allowed"],
 ];
 
-function stripComments(source: string): string {
-  return source.replace(/\/\*[\s\S]*?\*\//g, " ").replace(/\/\/[^\n]*/g, " ");
+/** Strip line and block comments without touching string or hex string literals. */
+export function stripComments(source: string): string {
+  let out = "";
+  let i = 0;
+  while (i < source.length) {
+    const c = source[i]!;
+    const next = source[i + 1];
+
+    if (c === '"' || c === "'") {
+      const quote = c;
+      out += c;
+      i += 1;
+      while (i < source.length) {
+        const ch = source[i]!;
+        out += ch;
+        i += 1;
+        if (ch === "\\") {
+          if (i < source.length) {
+            out += source[i]!;
+            i += 1;
+          }
+          continue;
+        }
+        if (ch === quote) break;
+      }
+      continue;
+    }
+
+    if (c === "/" && next === "/") {
+      out += "  ";
+      i += 2;
+      while (i < source.length && source[i] !== "\n") {
+        out += " ";
+        i += 1;
+      }
+      continue;
+    }
+
+    if (c === "/" && next === "*") {
+      out += "  ";
+      i += 2;
+      while (i < source.length) {
+        if (source[i] === "*" && source[i + 1] === "/") {
+          out += "  ";
+          i += 2;
+          break;
+        }
+        out += source[i] === "\n" ? "\n" : " ";
+        i += 1;
+      }
+      continue;
+    }
+
+    out += c;
+    i += 1;
+  }
+  return out;
 }
 
 /** True when the contract source sends native AVAX (.call{value, .transfer, or .send). */
@@ -104,10 +165,11 @@ export function findingSetProblems(findings: Finding[], source: string): string[
       }
     }
   }
-  if (/\bfunction\s+initialize\s*\(/.test(stripComments(source))) {
+  if (sourceHasInitialize(source)) {
     for (const f of findings) {
       if (typeof f.testSource !== "string") continue;
-      if (/deployTarget\s*\([^;]*?,\s*""\s*\)/.test(stripComments(f.testSource))) {
+      const code = stripComments(f.testSource);
+      if (/deployTarget\s*\([\s\S]*?,\s*""\s*\)/.test(code) || !/\binitialize\b/.test(code)) {
         problems.push(
           `${f.id}: contract declares initialize(); deployTarget initData must be abi.encodeCall(...initialize, (...)), never ""`,
         );
@@ -168,8 +230,16 @@ function listField(raw: unknown, field: string): unknown[] {
   return (raw as Record<string, unknown[]>)[field]!;
 }
 
+function sourceHasInitialize(source: string): boolean {
+  return /\bfunction\s+initialize\s*\(/.test(stripComments(source));
+}
+
 /** Static checks that testSource follows the interface agreed with the defender runner. */
-export function testSourceProblems(finding: Finding & { testSource: string }, contractNames: string[]): string[] {
+export function testSourceProblems(
+  finding: Finding & { testSource: string },
+  contractNames: string[],
+  source?: string,
+): string[] {
   const problems: string[] = [];
   const code = stripComments(finding.testSource);
   const expected = testContractName(finding.id);
@@ -222,6 +292,14 @@ export function testSourceProblems(finding: Finding & { testSource: string }, co
   }
   if (!/\bdeployTarget\s*\(/.test(code)) problems.push("must deploy the target with deployTarget(...)");
   if (!/\bfunction\s+test\w*\s*\(/.test(code)) problems.push("must contain at least one test function");
+  if (source !== undefined && sourceHasInitialize(source)) {
+    // Proxy storage is empty; skipping initialize leaves NotInitialized on every call.
+    if (!/\binitialize\b/.test(code)) {
+      problems.push(
+        'source declares initialize(): deployTarget initData must be abi.encodeCall(...initialize, (...)), not ""',
+      );
+    }
+  }
 
   for (const [pattern, message] of FORBIDDEN_IN_TEST) {
     if (pattern.test(code)) problems.push(message);
@@ -258,7 +336,7 @@ export async function writeProperties(source: string, feedback?: string): Promis
       if (!FINDING_ID_PATTERN.test(finding.id)) problems.push(`findings[${index}].id "${finding.id}" is not kebab-case`);
       if (seen.has(finding.id)) problems.push(`findings[${index}].id "${finding.id}" is duplicated`);
       seen.add(finding.id);
-      for (const p of testSourceProblems(finding, contractNames)) {
+      for (const p of testSourceProblems(finding, contractNames, source)) {
         problems.push(`findings[${index}] (${finding.id}).testSource: ${p}`);
       }
       findings.push(finding);
@@ -289,10 +367,10 @@ function toRule(item: unknown, source: string): Rule {
     } catch {
       throw new AgentOutputError(`RESTRICTED_FUNCTION signature "${signature}" is not a valid signature`);
     }
-    const lowerSource = source.toLowerCase();
+    const lowerCode = stripComments(source).toLowerCase();
     if (Array.isArray(allowed)) {
       for (const addr of allowed) {
-        if (typeof addr === "string" && !lowerSource.includes(addr.toLowerCase())) {
+        if (typeof addr === "string" && !lowerCode.includes(addr.toLowerCase())) {
           throw new AgentOutputError(`RESTRICTED_FUNCTION address ${addr} does not appear in the source`);
         }
       }

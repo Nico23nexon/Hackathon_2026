@@ -123,10 +123,23 @@ async function readRunEvents(app: ReturnType<typeof createApp>, runId: string): 
   const sseRes = await app.request(`/runs/${runId}/events`);
   assert.equal(sseRes.status, 200);
   const rawSse = await sseRes.text();
-  return rawSse
-    .split(/\r?\n/)
-    .filter((line) => line.startsWith("data:"))
-    .map((line) => RunEventSchema.parse(JSON.parse(line.slice(5).trim())));
+  const events: RunEvent[] = [];
+  let eventName = "message";
+  for (const line of rawSse.split(/\r?\n/)) {
+    if (line.startsWith("event:")) {
+      eventName = line.slice(6).trim();
+      continue;
+    }
+    if (!line.startsWith("data:")) continue;
+    const payload = line.slice(5).trim();
+    if (eventName === "done") {
+      eventName = "message";
+      continue;
+    }
+    events.push(RunEventSchema.parse(JSON.parse(payload)));
+    eventName = "message";
+  }
+  return events;
 }
 
 async function runDemo(demo: DemoController): Promise<{ events: RunEvent[]; result: DemoRunResult }> {
@@ -247,6 +260,14 @@ async function main(): Promise<void> {
     assert.ok(demo !== null && demo.local === true);
 
     const app = createApp(mockWriteProperties, mockPickRules, { demo });
+
+    const stateRes = await app.request("/state");
+    assert.equal(stateRes.status, 200);
+    assert.deepEqual(await stateRes.json(), {
+      unprotectedWei: parseEther("0.05").toString(),
+      protectedWei: parseEther("0.05").toString(),
+    });
+    console.log("ok GET /state read live Anvil balances (0.05 / 0.05 AVAX)");
 
     // Concurrent POST /runs {} -> first gets 202, second gets 409
     const [res1, res2] = await Promise.all([

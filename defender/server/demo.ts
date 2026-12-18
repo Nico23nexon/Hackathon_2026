@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { isAbsolute, join, normalize, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { RULE_TYPES, type RuleType } from "@firewall/shared";
 import {
@@ -16,6 +16,7 @@ import {
 } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { avalancheFuji } from "viem/chains";
+import { z } from "zod";
 import type { ProofEvent } from "../src/prove.js";
 
 const REPO_ROOT = fileURLToPath(new URL("../../", import.meta.url));
@@ -27,22 +28,29 @@ const DEMO_VALUE = parseEther("0.01");
 const RESET_VALUE = parseEther("0.05");
 const PROTECTED_GAS_LIMIT = 1_000_000n;
 
-interface DeploymentFile {
-  local?: boolean;
-  chainId: number;
-  rpcUrl?: string;
-  admin: Address;
-  operator: Address;
-  zeroRulesProxy: Address;
-  protectedProxy: Address;
-  zeroRulesActor: Address;
-  protectedActor: Address;
-  abis: {
-    SampleBank: string;
-    FirewallProxy: string;
-    DemoActor: string;
-  };
-}
+const AddressSchema = z.string().regex(/^0x[0-9a-fA-F]{40}$/) as z.ZodType<Address>;
+const RelPathSchema = z.string().min(1).refine((p) => !isAbsolute(p) && !p.includes("\0"), {
+  message: "abi path must be a relative path",
+});
+
+const DeploymentFileSchema = z.object({
+  local: z.boolean().optional(),
+  chainId: z.number().int().positive(),
+  rpcUrl: z.string().url().optional(),
+  admin: AddressSchema,
+  operator: AddressSchema,
+  zeroRulesProxy: AddressSchema,
+  protectedProxy: AddressSchema,
+  zeroRulesActor: AddressSchema,
+  protectedActor: AddressSchema,
+  abis: z.object({
+    SampleBank: RelPathSchema,
+    FirewallProxy: RelPathSchema,
+    DemoActor: RelPathSchema,
+  }),
+});
+
+type DeploymentFile = z.infer<typeof DeploymentFileSchema>;
 
 export interface BankBalance {
   address: Address;
@@ -98,7 +106,19 @@ function resolveDeploymentsPath(override?: string): string | null {
 function loadDeployment(overrides?: DemoOverrides): DeploymentFile | null {
   const deploymentsPath = resolveDeploymentsPath(overrides?.deploymentsPath);
   if (deploymentsPath === null || !existsSync(deploymentsPath)) return null;
-  return JSON.parse(readFileSync(deploymentsPath, "utf8")) as DeploymentFile;
+  let raw: unknown;
+  try {
+    raw = JSON.parse(readFileSync(deploymentsPath, "utf8")) as unknown;
+  } catch (err) {
+    console.error("[defender] invalid deployment JSON:", err);
+    return null;
+  }
+  const parsed = DeploymentFileSchema.safeParse(raw);
+  if (!parsed.success) {
+    console.error("[defender] deployment schema failed:", parsed.error.message);
+    return null;
+  }
+  return parsed.data;
 }
 
 function resolveRpcUrl(deployment: DeploymentFile, overrides?: DemoOverrides): string {
@@ -113,8 +133,19 @@ function chainFor(deployment: DeploymentFile, rpcUrl: string) {
   };
 }
 
+/** Resolve a deployment-relative ABI path strictly under REPO_ROOT. */
+function resolveInsideRepo(relPath: string): string {
+  const resolved = resolve(REPO_ROOT, normalize(relPath));
+  const rel = relative(REPO_ROOT, resolved);
+  if (rel.startsWith("..") || isAbsolute(rel)) {
+    throw new Error("ABI path escapes repository root");
+  }
+  return resolved;
+}
+
 function loadAbi(relPath: string): Abi {
-  const raw = JSON.parse(readFileSync(join(REPO_ROOT, relPath), "utf8")) as { abi: Abi };
+  const abs = resolveInsideRepo(relPath);
+  const raw = JSON.parse(readFileSync(abs, "utf8")) as { abi: Abi };
   return raw.abi;
 }
 
@@ -356,11 +387,12 @@ export function loadDemoController(overrides?: DemoOverrides): DemoController | 
     rpcUrl,
 
     async run(onEvent: (event: ProofEvent) => void): Promise<DemoRunResult> {
+      const emit = (event: ProofEvent): void => onEvent({ step: "live_attack", ...event });
       let unprotBefore = await publicClient.getBalance({ address: deployment.zeroRulesProxy });
       let refilled = false;
 
       if (unprotBefore < RESET_VALUE) {
-        onEvent({
+        emit({
           agent: "defender",
           target: "unprotected",
           status: "running",
@@ -370,7 +402,7 @@ export function loadDemoController(overrides?: DemoOverrides): DemoController | 
         const refill = await depositIntoUnprotected(RESET_VALUE - unprotBefore);
         unprotBefore = refill.balance;
         refilled = true;
-        onEvent({
+        emit({
           agent: "defender",
           target: "unprotected",
           status: "running",
@@ -380,8 +412,8 @@ export function loadDemoController(overrides?: DemoOverrides): DemoController | 
         });
       }
 
-      const unprotected = await attackUnprotected(unprotBefore, onEvent);
-      const prot = await attackProtected(onEvent);
+      const unprotected = await attackUnprotected(unprotBefore, emit);
+      const prot = await attackProtected(emit);
 
       return {
         refilled,
