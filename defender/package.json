@@ -4,10 +4,13 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "typecheck": "tsc --noEmit -p tsconfig.json"
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "check": "tsx src/runner.check.ts && tsx src/prove.check.ts && tsx server/server.check.ts && tsx server/demo.check.ts",
+    "server": "tsx server/index.ts"
   },
   "dependencies": {
     "@firewall/shared": "workspace:*",
+    "@hono/node-server": "^2.1.13",
     "hono": "^4.6.14",
     "viem": "^2.21.55"
   },
