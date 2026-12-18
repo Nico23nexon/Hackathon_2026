@@ -4,7 +4,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "typecheck": "tsc --noEmit -p tsconfig.json"
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "check": "tsx src/runner.check.ts"
   },
   "dependencies": {
     "@firewall/shared": "workspace:*",
