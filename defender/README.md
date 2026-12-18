@@ -104,6 +104,42 @@ Runs the plain baseline once per property (reported via `onEvent` with `target: 
 3. Passes when all non-`normal-` properties hold **and** all `normal-` checks hold (or all properties hold when no separate `normal-` finding is provided).
 4. On failure, passes failing findings and details back as `feedback` (and calls `writeProperties` again if a test failed to compile or violated sandbox rules).
 
+## Server API (`defender/server/`)
+
+Starts on `PORT` (default `8787`) via `pnpm --filter @firewall/defender run server`. Currently wired to `MOCK` stand-in agents in `server/agents.ts` (`SampleBank` + `NO_REENTRANCY`); swap the imports in `server/index.ts` when `tester/` is merged.
+
+### `POST /runs`
+
+Starts a proof run asynchronously and returns a `runId`.
+
+**Body (JSON):**
+- `{}` — runs the `MOCK` agents against `contracts/src/SampleBank.sol`.
+- `{ "source": "<solidity>" }` — runs against the submitted contract (`1..100000` chars).
+
+**Responses:**
+- `202`: `{ "runId": "<uuid>" }`
+- `400`: `{ "error": "<validation message>" }`
+
+### `GET /runs/:id/events`
+
+Streams validated `RunEvent` JSON objects over Server-Sent Events (`data: <json>\n\n`), replaying prior events before streaming live ones and closing once the run finishes.
+
+**Parameters:**
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `id` | string | Yes | Run ID returned by `POST /runs` |
+
+**Responses:**
+- `200`: `text/event-stream` of `RunEvent` payloads (`target` and `ruleType` reflect real Foundry runs; `txHash` and `balanceWei` stay omitted because no on-chain transaction runs here).
+- `404`: `{ "error": "Run not found" }`
+
+**Example:**
+
+```bash
+RUN_ID=$(curl -s -X POST http://127.0.0.1:8787/runs -H 'content-type: application/json' -d '{}' | node -e "console.log(JSON.parse(require('fs').readFileSync(0,'utf8')).runId)")
+curl -sN "http://127.0.0.1:8787/runs/$RUN_ID/events"
+```
+
 ## Decision Log
 
 - **Plain mode uses zero-rule `FirewallProxy`**: aligns with `contracts/` (`new FirewallProxy` starts with zero rules) so constructor `initData` behavior is identical between plain and protected runs.

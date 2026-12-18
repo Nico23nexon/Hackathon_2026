@@ -1,0 +1,142 @@
+import { randomUUID } from "node:crypto";
+import { RunEventSchema, type RunEvent } from "@firewall/shared";
+import { Hono } from "hono";
+import { cors } from "hono/cors";
+import { streamSSE } from "hono/streaming";
+import { sampleBankSource } from "../src/fixtures.js";
+import { prove, type PickRules, type ProofEvent, type WriteProperties } from "../src/prove.js";
+
+function parseCreateRunBody(raw: unknown): { source?: string } | string {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+    return "Request body must be a JSON object";
+  }
+  const source = (raw as Record<string, unknown>).source;
+  if (source === undefined) return {};
+  if (typeof source !== "string" || source.length < 1 || source.length > 100_000) {
+    return "source must be a non-empty string up to 100000 chars";
+  }
+  return { source };
+}
+
+interface RunState {
+  events: RunEvent[];
+  done: boolean;
+  wake: Set<() => void>;
+}
+
+function notifyAll(run: RunState): void {
+  for (const fn of run.wake) fn();
+  run.wake.clear();
+}
+
+export function createApp(writeProperties: WriteProperties, pickRules: PickRules): Hono {
+  const app = new Hono();
+  app.use("*", cors());
+
+  // shortcut: in-memory runs, lost on restart and never pruned; fine for demo.
+  const runs = new Map<string, RunState>();
+
+  function pushEvent(runId: string, run: RunState, event: ProofEvent): void {
+    const validated = RunEventSchema.parse({
+      runId,
+      time: new Date().toISOString(),
+      ...event,
+    });
+    run.events.push(validated);
+    notifyAll(run);
+  }
+
+  app.post("/runs", async (c) => {
+    let rawBody: unknown;
+    try {
+      rawBody = await c.req.json();
+    } catch {
+      return c.json({ error: "Invalid JSON body" }, 400);
+    }
+
+    const parsed = parseCreateRunBody(rawBody);
+    if (typeof parsed === "string") {
+      return c.json({ error: parsed }, 400);
+    }
+
+    const usingDefault = parsed.source === undefined;
+    const source = parsed.source ?? sampleBankSource;
+    const runId = randomUUID();
+    const run: RunState = { events: [], done: false, wake: new Set() };
+    runs.set(runId, run);
+
+    pushEvent(runId, run, {
+      agent: "system",
+      status: "running",
+      message: usingDefault
+        ? "MOCK agents: proof run started using SampleBank"
+        : "MOCK agents: proof run started",
+    });
+
+    void prove(source, writeProperties, pickRules, {
+      onEvent: (ev) => pushEvent(runId, run, ev),
+    })
+      .then((result) => {
+        pushEvent(runId, run, {
+          agent: "system",
+          status: result.passed ? "passed" : "failed",
+          message: result.passed
+            ? `proof passed after ${result.attempts} attempt(s)`
+            : `proof failed after ${result.attempts} attempt(s)${result.detail ? `: ${result.detail}` : ""}`,
+        });
+      })
+      .catch((err: unknown) => {
+        const message = err instanceof Error ? err.message : String(err);
+        pushEvent(runId, run, {
+          agent: "system",
+          status: "failed",
+          message: `run error: ${message}`,
+        });
+      })
+      .finally(() => {
+        run.done = true;
+        notifyAll(run);
+      });
+
+    return c.json({ runId }, 202);
+  });
+
+  app.get("/runs/:id/events", (c) => {
+    const run = runs.get(c.req.param("id"));
+    if (run === undefined) {
+      return c.json({ error: "Run not found" }, 404);
+    }
+
+    return streamSSE(c, async (stream) => {
+      let sent = 0;
+      let aborted = false;
+      let currentWake: (() => void) | undefined;
+
+      stream.onAbort(() => {
+        aborted = true;
+        if (currentWake !== undefined) {
+          run.wake.delete(currentWake);
+          currentWake();
+        }
+      });
+
+      while (!aborted) {
+        while (sent < run.events.length && !aborted) {
+          const event = run.events[sent]!;
+          sent += 1;
+          await stream.writeSSE({ data: JSON.stringify(event) });
+        }
+
+        if (run.done || aborted) break;
+
+        await new Promise<void>((resolve) => {
+          currentWake = resolve;
+          run.wake.add(resolve);
+        });
+        currentWake = undefined;
+      }
+    });
+  });
+
+  return app;
+}
