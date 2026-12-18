@@ -55,6 +55,13 @@ export interface DemoOverrides {
   privateKey?: `0x${string}`;
 }
 
+export function classifyProtectedOutcome(
+  reverted: boolean,
+  ruleType: RuleType | undefined,
+): "blocked" | "failed" {
+  return reverted && ruleType !== undefined ? "blocked" : "failed";
+}
+
 function resolveDeploymentsPath(override?: string): string | null {
   if (override !== undefined && override.trim() !== "") return override;
   const fromEnv = process.env.DEMO_DEPLOYMENTS_PATH;
@@ -130,14 +137,58 @@ export function loadDemoController(overrides?: DemoOverrides): DemoController | 
   const firewallAbi = loadAbi(deployment.abis.FirewallProxy);
   const demoActorAbi = loadAbi(deployment.abis.DemoActor);
 
+  async function reset(): Promise<{ txHash: `0x${string}`; balanceWei: string }> {
+    const hash = await walletClient.writeContract({
+      address: deployment.zeroRulesProxy,
+      abi: sampleBankAbi,
+      functionName: "deposit",
+      value: RESET_VALUE,
+    });
+    await publicClient.waitForTransactionReceipt({ hash });
+    const balance = await publicClient.getBalance({ address: deployment.zeroRulesProxy });
+    return { txHash: hash, balanceWei: balance.toString() };
+  }
+
   return {
     local: isLocal,
     rpcUrl,
+    reset,
     async run(onEvent: (event: ProofEvent) => void): Promise<void> {
-      const [unprotInitial, protInitial] = await Promise.all([
+      let [unprotInitial, protInitial] = await Promise.all([
         publicClient.getBalance({ address: deployment.zeroRulesProxy }),
         publicClient.getBalance({ address: deployment.protectedProxy }),
       ]);
+
+      if (unprotInitial < RESET_VALUE) {
+        onEvent({
+          agent: "defender",
+          target: "unprotected",
+          status: "running",
+          balanceWei: unprotInitial.toString(),
+          message: "Unprotected bank below 0.05 AVAX — resetting with 0.05 AVAX deposit",
+        });
+        const resetRes = await reset();
+        unprotInitial = BigInt(resetRes.balanceWei);
+        onEvent({
+          agent: "defender",
+          target: "unprotected",
+          status: "running",
+          balanceWei: resetRes.balanceWei,
+          txHash: resetRes.txHash,
+          message: "Reset unprotected bank to 0.05 AVAX",
+        });
+      }
+
+      if (unprotInitial === 0n) {
+        onEvent({
+          agent: "defender",
+          target: "unprotected",
+          status: "failed",
+          balanceWei: "0",
+          message: "Unprotected bank is empty before demo run",
+        });
+        return;
+      }
 
       onEvent({
         agent: "defender",
@@ -163,16 +214,16 @@ export function loadDemoController(overrides?: DemoOverrides): DemoController | 
       await publicClient.waitForTransactionReceipt({ hash: unprotHash });
       const unprotAfter = await publicClient.getBalance({ address: deployment.zeroRulesProxy });
 
+      const drained = unprotInitial > 0n && unprotAfter === 0n;
       onEvent({
         agent: "defender",
         target: "unprotected",
-        status: unprotAfter === 0n ? "drained" : "failed",
+        status: drained ? "drained" : "failed",
         balanceWei: unprotAfter.toString(),
         txHash: unprotHash,
-        message:
-          unprotAfter === 0n
-            ? `Unprotected bank drained to 0 wei`
-            : `Unprotected run finished with ${unprotAfter.toString()} wei`,
+        message: drained
+          ? "Unprotected bank drained to 0 wei"
+          : `Unprotected run finished with ${unprotAfter.toString()} wei`,
       });
 
       let ruleType: RuleType | undefined;
@@ -206,31 +257,22 @@ export function loadDemoController(overrides?: DemoOverrides): DemoController | 
       });
       const protReceipt = await publicClient.waitForTransactionReceipt({ hash: protHash });
       const protAfter = await publicClient.getBalance({ address: deployment.protectedProxy });
+      const status = classifyProtectedOutcome(protReceipt.status === "reverted", ruleType);
 
       onEvent({
         agent: "defender",
         target: "protected",
-        status: protReceipt.status === "reverted" ? "blocked" : "drained",
+        status,
         ...(ruleType !== undefined ? { ruleType } : {}),
         balanceWei: protAfter.toString(),
         txHash: protHash,
         message:
-          protReceipt.status === "reverted"
-            ? `Protected bank blocked attack${ruleType ? ` (${ruleType})` : ""}`
-            : `Protected run succeeded (${protAfter.toString()} wei)`,
+          status === "blocked"
+            ? `Protected bank blocked attack (${ruleType})`
+            : protReceipt.status === "reverted"
+              ? "Protected transaction reverted without FirewallBlocked"
+              : `Protected transaction did not revert (${protAfter.toString()} wei)`,
       });
-    },
-
-    async reset(): Promise<{ txHash: `0x${string}`; balanceWei: string }> {
-      const hash = await walletClient.writeContract({
-        address: deployment.zeroRulesProxy,
-        abi: sampleBankAbi,
-        functionName: "deposit",
-        value: RESET_VALUE,
-      });
-      await publicClient.waitForTransactionReceipt({ hash });
-      const balance = await publicClient.getBalance({ address: deployment.zeroRulesProxy });
-      return { txHash: hash, balanceWei: balance.toString() };
     },
   };
 }

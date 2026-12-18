@@ -3,9 +3,11 @@ import { RunEventSchema, type RunEvent } from "@firewall/shared";
 import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { streamSSE } from "hono/streaming";
-import { sampleBankSource } from "../src/fixtures.js";
+import { sampleBankFindings, sampleBankSource } from "../src/fixtures.js";
 import { prove, type PickRules, type ProofEvent, type WriteProperties } from "../src/prove.js";
 import type { DemoController } from "./demo.js";
+
+const SAMPLE_BANK_NORMAL_FINDINGS = sampleBankFindings.filter((f) => f.id.startsWith("normal-"));
 
 export interface CreateAppOptions {
   isMockAgents?: boolean;
@@ -43,10 +45,11 @@ export function createApp(
   const app = new Hono();
   app.use("*", cors());
 
-  // shortcut: in-memory runs, lost on restart and never pruned; fine for demo.
+  // shortcut: in-memory runs and single-process demo lock; fine for single-server demo.
   const runs = new Map<string, RunState>();
   const isMock = options?.isMockAgents ?? false;
   const demo = options?.demo ?? null;
+  let demoBusy = false;
 
   function pushEvent(runId: string, run: RunState, event: ProofEvent): void {
     const validated = RunEventSchema.parse({
@@ -72,41 +75,17 @@ export function createApp(
     }
 
     const usingDefault = parsed.source === undefined;
+    const willRunDemo = usingDefault && demo !== null;
+    if (willRunDemo && demoBusy) {
+      return c.json({ error: "A demo run is already in progress" }, 409);
+    }
+    if (willRunDemo) {
+      demoBusy = true;
+    }
+
     const runId = randomUUID();
     const run: RunState = { events: [], done: false, wake: new Set() };
     runs.set(runId, run);
-
-    if (usingDefault && demo !== null) {
-      pushEvent(runId, run, {
-        agent: "system",
-        status: "running",
-        message: demo.local ? "LOCAL ANVIL demo run started" : "Live demo run started",
-      });
-
-      void demo
-        .run((ev) => pushEvent(runId, run, ev))
-        .then(() => {
-          pushEvent(runId, run, {
-            agent: "system",
-            status: "passed",
-            message: "Demo run completed",
-          });
-        })
-        .catch((err: unknown) => {
-          const message = err instanceof Error ? err.message : String(err);
-          pushEvent(runId, run, {
-            agent: "system",
-            status: "failed",
-            message: `demo error: ${message}`,
-          });
-        })
-        .finally(() => {
-          run.done = true;
-          notifyAll(run);
-        });
-
-      return c.json({ runId }, 202);
-    }
 
     const source = parsed.source ?? sampleBankSource;
     const startPrefix = isMock ? "MOCK agents: proof run started" : "Proof run started";
@@ -116,26 +95,52 @@ export function createApp(
       message: usingDefault ? `${startPrefix} using SampleBank` : startPrefix,
     });
 
-    void prove(source, writeProperties, pickRules, {
-      onEvent: (ev) => pushEvent(runId, run, ev),
-    })
-      .then((result) => {
-        if (result.detail === "No violation found") {
-          pushEvent(runId, run, {
-            agent: "system",
-            status: "passed",
-            message: "No violation found",
-          });
-          return;
-        }
+    const normalFindings = usingDefault ? SAMPLE_BANK_NORMAL_FINDINGS : undefined;
+    void (async () => {
+      const result = await prove(source, writeProperties, pickRules, {
+        ...(normalFindings !== undefined ? { normalFindings } : {}),
+        onEvent: (ev) => pushEvent(runId, run, ev),
+      });
+
+      if (result.detail === "No violation found") {
         pushEvent(runId, run, {
           agent: "system",
-          status: result.passed ? "passed" : "failed",
-          message: result.passed
-            ? `proof passed after ${result.attempts} attempt(s)`
-            : `proof failed after ${result.attempts} attempt(s)${result.detail ? `: ${result.detail}` : ""}`,
+          status: "passed",
+          message: "No violation found",
         });
-      })
+        return;
+      }
+
+      if (!result.passed) {
+        pushEvent(runId, run, {
+          agent: "system",
+          status: "failed",
+          message: `proof failed after ${result.attempts} attempt(s)${result.detail ? `: ${result.detail}` : ""}`,
+        });
+        return;
+      }
+
+      if (willRunDemo && demo !== null) {
+        pushEvent(runId, run, {
+          agent: "system",
+          status: "running",
+          message: demo.local ? "Proof passed — starting local Anvil demo" : "Proof passed — starting Fuji live demo",
+        });
+        await demo.run((ev) => pushEvent(runId, run, ev));
+        pushEvent(runId, run, {
+          agent: "system",
+          status: "passed",
+          message: "Proof and live demo completed",
+        });
+        return;
+      }
+
+      pushEvent(runId, run, {
+        agent: "system",
+        status: "passed",
+        message: `proof passed after ${result.attempts} attempt(s)`,
+      });
+    })()
       .catch((err: unknown) => {
         const message = err instanceof Error ? err.message : String(err);
         pushEvent(runId, run, {
@@ -145,6 +150,9 @@ export function createApp(
         });
       })
       .finally(() => {
+        if (willRunDemo) {
+          demoBusy = false;
+        }
         run.done = true;
         notifyAll(run);
       });
@@ -156,12 +164,18 @@ export function createApp(
     if (demo === null) {
       return c.json({ error: "Live demo wallet not configured" }, 503);
     }
+    if (demoBusy) {
+      return c.json({ error: "A demo run is already in progress" }, 409);
+    }
+    demoBusy = true;
     try {
       const result = await demo.reset();
       return c.json(result, 200);
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : String(err);
       return c.json({ error: message }, 500);
+    } finally {
+      demoBusy = false;
     }
   });
 
