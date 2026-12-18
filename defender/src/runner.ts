@@ -44,7 +44,6 @@ fs_permissions = []
 
 const REPO_ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const FIREWALL_PROXY_PATH = join(REPO_ROOT, "contracts", "src", "FirewallProxy.sol");
-const REENTRANT_ACTOR_PATH = join(REPO_ROOT, "contracts", "test", "ReentrantActor.sol");
 const FORGE_STD_PATH = join(REPO_ROOT, "lib", "forge-std");
 
 function makeResult(
@@ -127,6 +126,53 @@ abstract contract Harness is Test {
         require(impl != address(0), "Harness: deploy failed");
         FirewallProxy proxy = new FirewallProxy(impl, address(this), initData);${setupBlock}
         return address(proxy);
+    }
+
+    function deployReentrantCaller(address target, bytes memory secondCall) internal returns (ReentrantCaller) {
+        return new ReentrantCaller(target, secondCall);
+    }
+}
+
+/// @dev Generic reentrancy test helper: runs a funded setup call, then a second call,
+///      and repeats the second call from receive() up to 20 times, catching inner reverts.
+contract ReentrantCaller {
+    uint256 public constant MAX_HOPS = 20;
+
+    address public immutable target;
+    bytes public secondCall;
+    uint256 public hops;
+    bool private active;
+
+    constructor(address target_, bytes memory secondCall_) {
+        target = target_;
+        secondCall = secondCall_;
+    }
+
+    function execute(bytes calldata setupCall) external payable {
+        hops = 0;
+        if (setupCall.length > 0 || msg.value > 0) {
+            (bool ok, bytes memory ret) = target.call{value: msg.value}(setupCall);
+            if (!ok) {
+                assembly {
+                    revert(add(ret, 0x20), mload(ret))
+                }
+            }
+        }
+        active = true;
+        (bool ok2, bytes memory ret2) = target.call(secondCall);
+        active = false;
+        if (!ok2) {
+            assembly {
+                revert(add(ret2, 0x20), mload(ret2))
+            }
+        }
+    }
+
+    receive() external payable {
+        if (!active || hops >= MAX_HOPS) return;
+        hops += 1;
+        (bool ok,) = target.call(secondCall);
+        ok;
     }
 }
 `;
@@ -301,13 +347,6 @@ export async function runTest(input: RunTestInput): Promise<TestResult> {
     await writeFile(join(tmp, "src", "FirewallProxy.sol"), proxySource, "utf8");
     await writeFile(join(tmp, HARNESS_PATH), harnessSource, "utf8");
     await writeFile(join(tmp, testRelPath), input.testSource, "utf8");
-
-    try {
-      const actorSource = await readFile(REENTRANT_ACTOR_PATH, "utf8");
-      await writeFile(join(tmp, "test", "ReentrantActor.sol"), actorSource, "utf8");
-    } catch {
-      // Optional regression helper used by SampleBank tests.
-    }
 
     const outcome = await runForgeJson(tmp, testRelPath);
     return parseForgeOutput(input, outcome);

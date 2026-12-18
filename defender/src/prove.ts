@@ -20,7 +20,15 @@ export interface ProveOptions {
 }
 
 const MAX_ATTEMPTS = 4;
-const TEST_FIX_PREFIXES = ["COMPILE_ERROR", "NO_TEST_SOURCE", "FORBIDDEN_CHEATCODE", "INVALID_FINDING_ID"];
+const TEST_FIX_PREFIXES = [
+  "COMPILE_ERROR",
+  "NO_TEST_SOURCE",
+  "FORBIDDEN_CHEATCODE",
+  "INVALID_FINDING_ID",
+  "NO_TESTS_RUN",
+];
+const INFRA_ERROR_PREFIXES = ["TIMEOUT", "RUNNER_ERROR", "UNSUPPORTED_RULE"];
+const NON_PROPERTY_ERROR_PREFIXES = [...TEST_FIX_PREFIXES, ...INFRA_ERROR_PREFIXES];
 
 function isNormalFinding(finding: Finding): boolean {
   return finding.id.startsWith("normal-");
@@ -44,6 +52,10 @@ function findTestProblems(findings: Finding[]): string | undefined {
   if (properties.length === 0) {
     return "At least one non-normal property finding is required.";
   }
+  const normals = findings.filter((f) => isNormalFinding(f));
+  if (normals.length === 0) {
+    return "At least one normal-use finding (id starting with 'normal-') is required.";
+  }
   const missingSource = findings.filter((f) => !f.testSource || f.testSource.trim() === "");
   if (missingSource.length > 0) {
     return `Missing testSource for finding(s): ${missingSource.map((f) => f.id).join(", ")}`;
@@ -51,16 +63,27 @@ function findTestProblems(findings: Finding[]): string | undefined {
   return undefined;
 }
 
-function needsTestRewrite(results: TestResult[]): boolean {
-  return results.some(
-    (r) => !r.held && r.detail !== undefined && TEST_FIX_PREFIXES.some((p) => r.detail!.startsWith(p)),
-  );
+function hasPrefix(detail: string | undefined, prefixes: readonly string[]): boolean {
+  return detail !== undefined && prefixes.some((p) => detail.startsWith(p));
 }
 
-function formatFeedback(findings: Finding[], results: TestResult[], propertiesHold: boolean, normalUseWorks: boolean): string {
+function needsTestRewrite(results: TestResult[]): boolean {
+  return results.some((r) => !r.held && hasPrefix(r.detail, TEST_FIX_PREFIXES));
+}
+
+function isRealPropertyFailure(result: TestResult): boolean {
+  return !result.held && !hasPrefix(result.detail, NON_PROPERTY_ERROR_PREFIXES);
+}
+
+function formatFeedback(
+  findings: Finding[],
+  results: TestResult[],
+  propertiesHold: boolean,
+  normalUseWorks: boolean,
+): string {
   const lines: string[] = [];
-  if (!propertiesHold) lines.push("One or more safety properties failed behind the firewall.");
-  if (!normalUseWorks) lines.push("One or more normal-use checks were blocked or failed behind the firewall.");
+  if (!propertiesHold) lines.push("One or more safety properties failed.");
+  if (!normalUseWorks) lines.push("One or more normal-use checks failed.");
   for (let i = 0; i < findings.length; i++) {
     const f = findings[i]!;
     const r = results[i]!;
@@ -74,7 +97,8 @@ function formatFeedback(findings: Finding[], results: TestResult[], propertiesHo
 
 /**
  * Runs the plain baseline and up to 4 protected proof attempts against FirewallProxy.
- * Passing requires every property and every normal-use check to hold under the picked rules.
+ * A proof requires at least one real unprotected failure, at least one `normal-` check,
+ * and every property and normal-use check holding under the picked rules.
  */
 export async function prove(
   source: string,
@@ -90,6 +114,7 @@ export async function prove(
   emit({ agent: "tester", status: "passed", message: `${findings.length} finding(s) received` });
 
   let baselineRan = false;
+  let protectedAttempts = 0;
   let lastRules: Rule[] = [];
   let lastResults: TestResult[] = [];
   let lastPropertiesHold = false;
@@ -101,6 +126,7 @@ export async function prove(
     const problem = findTestProblems(allFindings);
     if (problem !== undefined) {
       feedback = problem;
+      baselineRan = false;
       lastPropertiesHold = false;
       lastNormalUseWorks = false;
       emit({ agent: "defender", status: "failed", message: `attempt ${attempt}: ${problem}` });
@@ -110,27 +136,76 @@ export async function prove(
       continue;
     }
 
-    const properties = allFindings.filter((f) => !isNormalFinding(f));
-    const normals = allFindings.filter((f) => isNormalFinding(f));
-
     if (!baselineRan) {
-      baselineRan = true;
-      for (const prop of properties) {
-        const base = await runTest({
-          source,
-          testSource: prop.testSource!,
-          findingId: prop.id,
-          property: prop.property,
-        });
+      const baseResults = await Promise.all(
+        allFindings.map((f) =>
+          runTest({
+            source,
+            testSource: f.testSource!,
+            findingId: f.id,
+            property: f.property,
+          }),
+        ),
+      );
+      lastResults = baseResults;
+
+      for (let i = 0; i < allFindings.length; i++) {
+        const f = allFindings[i]!;
+        const r = baseResults[i]!;
         emit({
           agent: "defender",
           target: "unprotected",
-          status: base.held ? "passed" : "failed",
-          message: `plain: ${prop.id} ${base.held ? "held" : "failed"} (${base.runs} runs)`,
+          status: r.held ? "passed" : "failed",
+          message: `plain: ${f.id} ${r.held ? "held" : "failed"} (${r.runs} runs)`,
         });
       }
+
+      const basePropResults = baseResults.filter((_, i) => !isNormalFinding(allFindings[i]!));
+      const baseNormalResults = baseResults.filter((_, i) => isNormalFinding(allFindings[i]!));
+      const baseNormalWorks = baseNormalResults.every((r) => r.held);
+
+      if (needsTestRewrite(baseResults)) {
+        feedback = formatFeedback(allFindings, baseResults, false, baseNormalWorks);
+        baselineRan = false;
+        lastPropertiesHold = false;
+        lastNormalUseWorks = false;
+        if (attempt < MAX_ATTEMPTS) {
+          findings = FindingSchema.array().parse(await writeProperties(source, feedback));
+        }
+        continue;
+      }
+
+      const hasRealFailure = basePropResults.some(isRealPropertyFailure);
+      if (!hasRealFailure) {
+        const hasInfraError = basePropResults.some((r) => !r.held && hasPrefix(r.detail, INFRA_ERROR_PREFIXES));
+        if (hasInfraError) {
+          return ProofResultSchema.parse({
+            passed: false,
+            attempts: protectedAttempts,
+            propertiesHold: false,
+            normalUseWorks: baseNormalWorks,
+            rules: lastRules,
+            testResults: baseResults,
+            detail: formatFeedback(allFindings, baseResults, false, baseNormalWorks),
+          });
+        }
+
+        emit({ agent: "defender", target: "unprotected", status: "passed", message: "No violation found" });
+        return ProofResultSchema.parse({
+          passed: false,
+          attempts: protectedAttempts,
+          propertiesHold: true,
+          normalUseWorks: baseNormalWorks,
+          rules: lastRules,
+          testResults: baseResults,
+          detail: "No violation found",
+        });
+      }
+
+      baselineRan = true;
     }
 
+    protectedAttempts += 1;
     const rules = RuleSchema.array().parse(await pickRules(source, allFindings, feedback));
     lastRules = rules;
 
@@ -172,11 +247,11 @@ export async function prove(
       });
     }
 
-    const propResults = results.slice(0, allFindings.length).filter((_, i) => !isNormalFinding(allFindings[i]!));
-    const normalResults = results.slice(0, allFindings.length).filter((_, i) => isNormalFinding(allFindings[i]!));
+    const propResults = results.filter((_, i) => !isNormalFinding(allFindings[i]!));
+    const normalResults = results.filter((_, i) => isNormalFinding(allFindings[i]!));
 
     const propertiesHold = propResults.length > 0 && propResults.every((r) => r.held);
-    const normalUseWorks = normals.length > 0 ? normalResults.every((r) => r.held) : propertiesHold;
+    const normalUseWorks = normalResults.length > 0 && normalResults.every((r) => r.held);
     lastPropertiesHold = propertiesHold;
     lastNormalUseWorks = normalUseWorks;
 
@@ -194,6 +269,7 @@ export async function prove(
     feedback = formatFeedback(allFindings, results, propertiesHold, normalUseWorks);
     if (attempt < MAX_ATTEMPTS && needsTestRewrite(results)) {
       findings = FindingSchema.array().parse(await writeProperties(source, feedback));
+      baselineRan = false;
     }
   }
 

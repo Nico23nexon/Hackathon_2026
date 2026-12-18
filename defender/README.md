@@ -29,6 +29,16 @@ abstract contract Harness is Test {
     function deployTarget(bytes memory creationCode, bytes memory initData)
         internal
         returns (address target);
+
+    function deployReentrantCaller(address target, bytes memory secondCall)
+        internal
+        returns (ReentrantCaller);
+}
+
+contract ReentrantCaller {
+    constructor(address target_, bytes memory secondCall_);
+    function execute(bytes calldata setupCall) external payable;
+    // receive() repeats secondCall up to 20 times, catching inner reverts.
 }
 ```
 
@@ -97,16 +107,17 @@ Runs `forge test --json --offline --match-path test/<findingId>.t.sol`.
 
 ### `prove(source, writeProperties, pickRules, options?): Promise<ProofResult>`
 
-Runs the plain baseline once per property (reported via `onEvent` with `target: "unprotected"`), then iterates up to 4 attempts:
+Runs the plain baseline on all findings (`unprotected`), then iterates up to 4 attempts:
 
-1. Calls `pickRules(source, findings, feedback)`.
-2. Runs every finding behind `FirewallProxy` with those rules in parallel.
-3. Passes when all non-`normal-` properties hold **and** all `normal-` checks hold (or all properties hold when no separate `normal-` finding is provided).
-4. On failure, passes failing findings and details back as `feedback` (and calls `writeProperties` again if a test failed to compile or violated sandbox rules).
+1. Requires at least one property finding **and** at least one `normal-` finding with `testSource`.
+2. Requires at least one real property failure without rules (`COMPILE_ERROR`, `TIMEOUT`, `RUNNER_ERROR`, `FORBIDDEN_CHEATCODE` do not count). If every baseline property holds, stops immediately with `detail: "No violation found"`.
+3. Calls `pickRules(source, findings, feedback)` and runs every finding behind `FirewallProxy` in parallel.
+4. Passes when all properties hold **and** all `normal-` checks hold.
+5. On failure, passes failing findings and details back as `feedback`. Whenever `writeProperties` rewrites tests, the unprotected baseline runs again before picking rules.
 
 ## Server API (`defender/server/`)
 
-Starts on `PORT` (default `8787`) via `pnpm --filter @firewall/defender run server`. Currently wired to `MOCK` stand-in agents in `server/agents.ts` (`SampleBank` + `NO_REENTRANCY`); swap the imports in `server/index.ts` when `tester/` is merged.
+Starts on `PORT` (default `8787`) via `pnpm --filter @firewall/defender run server`. `loadServerAgents()` loads `writeProperties` and `pickRules` from `tester/src/index.ts` when available and falls back to `MOCK` stand-ins in `server/agents.ts` otherwise (`"MOCK agents:"` is emitted only when using the fallback).
 
 ### `POST /runs`
 

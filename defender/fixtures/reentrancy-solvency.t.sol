@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity 0.8.28;
 
-import {Harness} from "./Harness.sol";
-import {ReentrantActor} from "./ReentrantActor.sol";
+import {Harness, ReentrantCaller} from "./Harness.sol";
 import {SampleBank} from "../src/Target.sol";
 
 contract ReentrancySolvencyPropertyTest is Harness {
@@ -23,13 +22,14 @@ contract ReentrancySolvencyPropertyTest is Harness {
 
     function testFuzz_reentrantCallerNeverReceivesMoreThanDeposited(uint256 dep) public {
         dep = bound(dep, 0.1 ether, 2 ether);
-        ReentrantActor actor = new ReentrantActor(address(bank), true);
+        ReentrantCaller caller = deployReentrantCaller(
+            address(bank),
+            abi.encodeCall(SampleBank.withdraw, ())
+        );
         vm.deal(address(this), dep);
-        actor.depositFunds{value: dep}();
+        caller.execute{value: dep}(abi.encodeCall(SampleBank.deposit, ()));
 
-        actor.attack();
-
-        assertLe(address(actor).balance, dep);
+        assertLe(address(caller).balance, dep);
         assertGe(address(bank).balance, bank.totalAccounted());
     }
 }

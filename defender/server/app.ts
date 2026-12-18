@@ -6,6 +6,10 @@ import { streamSSE } from "hono/streaming";
 import { sampleBankSource } from "../src/fixtures.js";
 import { prove, type PickRules, type ProofEvent, type WriteProperties } from "../src/prove.js";
 
+export interface CreateAppOptions {
+  isMockAgents?: boolean;
+}
+
 function parseCreateRunBody(raw: unknown): { source?: string } | string {
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
     return "Request body must be a JSON object";
@@ -29,12 +33,17 @@ function notifyAll(run: RunState): void {
   run.wake.clear();
 }
 
-export function createApp(writeProperties: WriteProperties, pickRules: PickRules): Hono {
+export function createApp(
+  writeProperties: WriteProperties,
+  pickRules: PickRules,
+  options?: CreateAppOptions,
+): Hono {
   const app = new Hono();
   app.use("*", cors());
 
   // shortcut: in-memory runs, lost on restart and never pruned; fine for demo.
   const runs = new Map<string, RunState>();
+  const isMock = options?.isMockAgents ?? false;
 
   function pushEvent(runId: string, run: RunState, event: ProofEvent): void {
     const validated = RunEventSchema.parse({
@@ -65,18 +74,25 @@ export function createApp(writeProperties: WriteProperties, pickRules: PickRules
     const run: RunState = { events: [], done: false, wake: new Set() };
     runs.set(runId, run);
 
+    const startPrefix = isMock ? "MOCK agents: proof run started" : "Proof run started";
     pushEvent(runId, run, {
       agent: "system",
       status: "running",
-      message: usingDefault
-        ? "MOCK agents: proof run started using SampleBank"
-        : "MOCK agents: proof run started",
+      message: usingDefault ? `${startPrefix} using SampleBank` : startPrefix,
     });
 
     void prove(source, writeProperties, pickRules, {
       onEvent: (ev) => pushEvent(runId, run, ev),
     })
       .then((result) => {
+        if (result.detail === "No violation found") {
+          pushEvent(runId, run, {
+            agent: "system",
+            status: "passed",
+            message: "No violation found",
+          });
+          return;
+        }
         pushEvent(runId, run, {
           agent: "system",
           status: result.passed ? "passed" : "failed",
