@@ -4,11 +4,11 @@ pragma solidity 0.8.28;
 /// @title FirewallProxy
 /// @notice EIP-1967 proxy that delegatecalls an implementation and enforces
 ///         firewall rules before and after each forwarded call.
-/// @dev Part 1 implements NO_REENTRANCY only. The proxy starts with zero rules.
-///      View calls that fail the mutability probe are forwarded through a self
-///      STATICCALL so a failed probe cannot skip the rules on a mutable path.
-///      On that view path `msg.sender` inside the implementation is this proxy,
-///      not the original caller.
+/// @dev The proxy starts with zero rules. Only the admin enables rules and
+///      sets their parameters. View calls that fail the mutability probe are
+///      forwarded through a self STATICCALL so a failed probe cannot skip the
+///      rules on a mutable path. On that view path `msg.sender` inside the
+///      implementation is this proxy, not the original caller.
 contract FirewallProxy {
     error FirewallBlocked(uint8 ruleType);
     error NotAdmin();
@@ -17,12 +17,21 @@ contract FirewallProxy {
     error InvalidAdmin();
     error UnsupportedRule(uint8 ruleType);
     error MutableStaticDelegate();
+    error InvalidWindow();
+    error EmptyAllowed();
 
     event RuleEnabledUpdated(uint8 indexed ruleType, bool enabled);
     event ImplementationUpgraded(address indexed implementation);
+    event MaxOutflowPerTxUpdated(uint256 maxWei);
+    event MaxOutflowPerWindowUpdated(uint256 maxWei, uint256 windowSeconds);
+    event RestrictedFunctionUpdated(bytes4 indexed selector, address[] allowed);
 
-    /// @dev Index 0 in shared RULE_TYPES: NO_REENTRANCY.
+    /// @dev Indexes match RULE_TYPES in shared/src/rule.ts.
     uint8 internal constant RULE_NO_REENTRANCY = 0;
+    uint8 internal constant RULE_MAX_OUTFLOW_PER_TX = 1;
+    uint8 internal constant RULE_MAX_OUTFLOW_PER_WINDOW = 2;
+    uint8 internal constant RULE_CALLER_OUTFLOW_LIMIT = 3;
+    uint8 internal constant RULE_RESTRICTED_FUNCTION = 4;
 
     /// @dev bytes32(uint256(keccak256("eip1967.proxy.implementation")) - 1)
     bytes32 public constant firewallImplementationSlot =
@@ -40,6 +49,16 @@ contract FirewallProxy {
         bool entered;
         uint256 lastBalanceBefore;
         mapping(uint8 => bool) ruleEnabled;
+        uint256 maxOutflowPerTx;
+        uint256 maxOutflowPerWindow;
+        uint256 windowSeconds;
+        uint256 windowStartedAt;
+        uint256 windowOutflow;
+        mapping(address => uint256) callerDeposited;
+        mapping(address => uint256) callerWithdrawn;
+        bytes4 restrictedSelector;
+        address[] restrictedAllowedList;
+        mapping(address => bool) restrictedAllowed;
     }
 
     constructor(address implementation, address admin, bytes memory initData) {
@@ -61,6 +80,22 @@ contract FirewallProxy {
         return RULE_NO_REENTRANCY;
     }
 
+    function firewallRuleMaxOutflowPerTx() external pure returns (uint8) {
+        return RULE_MAX_OUTFLOW_PER_TX;
+    }
+
+    function firewallRuleMaxOutflowPerWindow() external pure returns (uint8) {
+        return RULE_MAX_OUTFLOW_PER_WINDOW;
+    }
+
+    function firewallRuleCallerOutflowLimit() external pure returns (uint8) {
+        return RULE_CALLER_OUTFLOW_LIMIT;
+    }
+
+    function firewallRuleRestrictedFunction() external pure returns (uint8) {
+        return RULE_RESTRICTED_FUNCTION;
+    }
+
     function firewallImplementation() external view returns (address) {
         return _implementation();
     }
@@ -77,11 +112,72 @@ contract FirewallProxy {
         return _firewallStorage().lastBalanceBefore;
     }
 
+    function firewallMaxOutflowPerTx() external view returns (uint256) {
+        return _firewallStorage().maxOutflowPerTx;
+    }
+
+    function firewallMaxOutflowPerWindow() external view returns (uint256) {
+        return _firewallStorage().maxOutflowPerWindow;
+    }
+
+    function firewallWindowSeconds() external view returns (uint256) {
+        return _firewallStorage().windowSeconds;
+    }
+
+    function firewallRestrictedSelector() external view returns (bytes4) {
+        return _firewallStorage().restrictedSelector;
+    }
+
+    function firewallIsRestrictedAllowed(address account) external view returns (bool) {
+        return _firewallStorage().restrictedAllowed[account];
+    }
+
+    function firewallCallerDeposited(address account) external view returns (uint256) {
+        return _firewallStorage().callerDeposited[account];
+    }
+
     function firewallSetRuleEnabled(uint8 ruleType, bool enabled) external {
         if (msg.sender != _admin()) revert NotAdmin();
-        if (ruleType != RULE_NO_REENTRANCY) revert UnsupportedRule(ruleType);
+        if (ruleType > RULE_RESTRICTED_FUNCTION) revert UnsupportedRule(ruleType);
         _firewallStorage().ruleEnabled[ruleType] = enabled;
         emit RuleEnabledUpdated(ruleType, enabled);
+    }
+
+    function firewallSetMaxOutflowPerTx(uint256 maxWei) external {
+        if (msg.sender != _admin()) revert NotAdmin();
+        _firewallStorage().maxOutflowPerTx = maxWei;
+        emit MaxOutflowPerTxUpdated(maxWei);
+    }
+
+    function firewallSetMaxOutflowPerWindow(uint256 maxWei, uint256 windowSeconds) external {
+        if (msg.sender != _admin()) revert NotAdmin();
+        if (windowSeconds == 0) revert InvalidWindow();
+        FirewallStorage storage $ = _firewallStorage();
+        $.maxOutflowPerWindow = maxWei;
+        $.windowSeconds = windowSeconds;
+        emit MaxOutflowPerWindowUpdated(maxWei, windowSeconds);
+    }
+
+    function firewallSetRestrictedFunction(bytes4 selector, address[] calldata allowed) external {
+        if (msg.sender != _admin()) revert NotAdmin();
+        if (allowed.length == 0) revert EmptyAllowed();
+
+        FirewallStorage storage $ = _firewallStorage();
+        address[] storage previous = $.restrictedAllowedList;
+        uint256 previousLength = previous.length;
+        for (uint256 i = 0; i < previousLength; ++i) {
+            $.restrictedAllowed[previous[i]] = false;
+        }
+        delete $.restrictedAllowedList;
+
+        $.restrictedSelector = selector;
+        uint256 allowedLength = allowed.length;
+        for (uint256 i = 0; i < allowedLength; ++i) {
+            address account = allowed[i];
+            $.restrictedAllowed[account] = true;
+            $.restrictedAllowedList.push(account);
+        }
+        emit RestrictedFunctionUpdated(selector, allowed);
     }
 
     function firewallUpgradeTo(address newImplementation) external {
@@ -145,6 +241,17 @@ contract FirewallProxy {
     }
 
     function _checkRulesBefore(FirewallStorage storage $) private {
+        // Record deposits even while CALLER_OUTFLOW_LIMIT is off, so honest
+        // users are not blocked when the admin enables the rule later.
+        $.callerDeposited[msg.sender] += msg.value;
+
+        if ($.ruleEnabled[RULE_RESTRICTED_FUNCTION] && msg.data.length >= 4) {
+            bytes4 selector = bytes4(msg.data[:4]);
+            if (selector == $.restrictedSelector && !$.restrictedAllowed[msg.sender]) {
+                revert FirewallBlocked(RULE_RESTRICTED_FUNCTION);
+            }
+        }
+
         if (!$.ruleEnabled[RULE_NO_REENTRANCY]) return;
         if ($.entered) revert FirewallBlocked(RULE_NO_REENTRANCY);
         $.entered = true;
@@ -152,8 +259,49 @@ contract FirewallProxy {
 
     function _checkRulesAfter(FirewallStorage storage $, uint256 balanceBefore) private {
         $.lastBalanceBefore = balanceBefore;
+
+        uint256 outflow = _outflow(balanceBefore);
+        // Attribute outflow even while CALLER_OUTFLOW_LIMIT is off so a later
+        // enable sees the same lifetime totals as the deposits recorded above.
+        $.callerWithdrawn[msg.sender] += outflow;
+
+        if ($.ruleEnabled[RULE_MAX_OUTFLOW_PER_TX] && outflow > $.maxOutflowPerTx) {
+            revert FirewallBlocked(RULE_MAX_OUTFLOW_PER_TX);
+        }
+
+        if ($.ruleEnabled[RULE_MAX_OUTFLOW_PER_WINDOW]) {
+            _accrueWindow($, outflow);
+            if ($.windowOutflow > $.maxOutflowPerWindow) {
+                revert FirewallBlocked(RULE_MAX_OUTFLOW_PER_WINDOW);
+            }
+        }
+
+        if (
+            $.ruleEnabled[RULE_CALLER_OUTFLOW_LIMIT]
+                && $.callerWithdrawn[msg.sender] > $.callerDeposited[msg.sender]
+        ) {
+            revert FirewallBlocked(RULE_CALLER_OUTFLOW_LIMIT);
+        }
+
         if (!$.ruleEnabled[RULE_NO_REENTRANCY]) return;
         $.entered = false;
+    }
+
+    /// @dev Outflow = balanceBefore + msg.value - balanceAfter, never below zero.
+    function _outflow(uint256 balanceBefore) private view returns (uint256) {
+        uint256 credited = balanceBefore + msg.value;
+        uint256 balanceAfter = address(this).balance;
+        if (balanceAfter >= credited) return 0;
+        return credited - balanceAfter;
+    }
+
+    function _accrueWindow(FirewallStorage storage $, uint256 outflow) private {
+        uint256 windowSeconds = $.windowSeconds;
+        if (windowSeconds == 0 || block.timestamp >= $.windowStartedAt + windowSeconds) {
+            $.windowStartedAt = block.timestamp;
+            $.windowOutflow = 0;
+        }
+        $.windowOutflow += outflow;
     }
 
     function _staticDelegateAndReturn() private view {
