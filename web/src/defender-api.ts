@@ -1,4 +1,7 @@
-import { RunEventSchema, type RunEvent } from "@firewall/shared";
+import { RunEventSchema } from "@firewall/shared";
+import type { BankBalances } from "./banks.js";
+import type { DemoRunEvent } from "./run-event.js";
+import { isDemoStepId } from "./steps.js";
 
 /** Owner D's HTTP server. Override with VITE_DEFENDER_URL. */
 export const DEFAULT_DEFENDER_URL = "http://127.0.0.1:8787";
@@ -16,6 +19,85 @@ export class DefenderError extends Error {
     super(message);
     this.name = "DefenderError";
   }
+}
+
+const weiAmount = /^[0-9]+$/;
+
+/** Owner D: GET /state returns both bank balances. */
+export async function fetchState(signal?: AbortSignal): Promise<BankBalances> {
+  const url = `${defenderBaseUrl()}/state`;
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      method: "GET",
+      headers: { accept: "application/json" },
+      ...(signal ? { signal } : {}),
+    });
+  } catch {
+    throw new DefenderError(`Cannot reach the defender server at ${url}.`);
+  }
+
+  if (!response.ok) {
+    throw new DefenderError(`GET /state failed (${response.status}) at ${url}.`);
+  }
+
+  let body: unknown;
+  try {
+    body = await response.json();
+  } catch {
+    throw new DefenderError(`Defender response from ${url} was not JSON.`);
+  }
+
+  const balances = readBalances(body);
+  if (balances === null) {
+    throw new DefenderError(`Defender response from ${url} did not include both balances.`);
+  }
+  return balances;
+}
+
+function readBalances(body: unknown): BankBalances | null {
+  if (typeof body !== "object" || body === null) return null;
+  const record = body as Record<string, unknown>;
+
+  const direct = pairFromFields(record.unprotectedWei, record.protectedWei);
+  if (direct) return direct;
+
+  const nested = pairFromBanks(record.unprotected, record.protected);
+  if (nested) return nested;
+
+  if (typeof record.balances === "object" && record.balances !== null) {
+    const balances = record.balances as Record<string, unknown>;
+    return (
+      pairFromFields(balances.unprotectedWei, balances.protectedWei) ??
+      pairFromFields(balances.unprotected, balances.protected) ??
+      pairFromBanks(balances.unprotected, balances.protected)
+    );
+  }
+
+  return null;
+}
+
+function pairFromFields(unprotected: unknown, protectedWei: unknown): BankBalances | null {
+  if (typeof unprotected !== "string" || !weiAmount.test(unprotected)) return null;
+  if (typeof protectedWei !== "string" || !weiAmount.test(protectedWei)) return null;
+  return { unprotectedWei: unprotected, protectedWei };
+}
+
+function pairFromBanks(unprotected: unknown, protectedBank: unknown): BankBalances | null {
+  return pairFromFields(readBankWei(unprotected), readBankWei(protectedBank));
+}
+
+function readBankWei(value: unknown): string | null {
+  if (typeof value === "string" && weiAmount.test(value)) return value;
+  if (typeof value !== "object" || value === null) return null;
+  const record = value as Record<string, unknown>;
+  if (typeof record.balanceWei === "string" && weiAmount.test(record.balanceWei)) {
+    return record.balanceWei;
+  }
+  if (typeof record.balance === "string" && weiAmount.test(record.balance)) {
+    return record.balance;
+  }
+  return null;
 }
 
 export async function createRun(signal: AbortSignal): Promise<string> {
@@ -63,7 +145,7 @@ function readRunId(body: unknown): string | null {
 export function subscribeRunEvents(
   runId: string,
   handlers: {
-    onEvent: (event: RunEvent) => void;
+    onEvent: (event: DemoRunEvent) => void;
     onStreamError: (message: string) => void;
     onDone: () => void;
   },
@@ -88,7 +170,7 @@ export function subscribeRunEvents(
       return;
     }
     received = true;
-    handlers.onEvent(parsed.data);
+    handlers.onEvent(attachStep(parsed.data, json));
   };
 
   source.onopen = () => {
@@ -111,4 +193,10 @@ export function subscribeRunEvents(
   return () => {
     source.close();
   };
+}
+
+function attachStep(event: DemoRunEvent, raw: unknown): DemoRunEvent {
+  if (typeof raw !== "object" || raw === null || !("step" in raw)) return event;
+  if (!isDemoStepId(raw.step)) return event;
+  return { ...event, step: raw.step };
 }

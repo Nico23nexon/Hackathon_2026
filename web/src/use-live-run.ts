@@ -1,19 +1,22 @@
 import { useEffect, useRef, useState } from "react";
-import type { RunEvent } from "@firewall/shared";
-import { DefenderError, createRun, subscribeRunEvents } from "./defender-api.js";
+import type { BankBalances } from "./banks.js";
+import { DefenderError, createRun, fetchState, subscribeRunEvents } from "./defender-api.js";
+import type { DemoRunEvent } from "./run-event.js";
 
-export function useLiveRun(): {
-  events: RunEvent[];
+export function useLiveRun(onBalances: (balances: BankBalances) => void): {
+  events: DemoRunEvent[];
   running: boolean;
   error: string | null;
   start: () => void;
 } {
-  const [events, setEvents] = useState<RunEvent[]>([]);
+  const [events, setEvents] = useState<DemoRunEvent[]>([]);
   const [running, setRunning] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const closeStream = useRef<(() => void) | null>(null);
   const abortRun = useRef<AbortController | null>(null);
   const token = useRef(0);
+  const onBalancesRef = useRef(onBalances);
+  onBalancesRef.current = onBalances;
 
   useEffect(() => {
     return () => {
@@ -40,6 +43,15 @@ export function useLiveRun(): {
     setError(null);
     setRunning(true);
 
+    void fetchState(controller.signal)
+      .then((balances) => {
+        if (token.current !== runToken) return;
+        onBalancesRef.current(balances);
+      })
+      .catch(() => {
+        // Keep the last on-screen balances if refresh fails; the run still starts.
+      });
+
     void createRun(controller.signal)
       .then((runId) => {
         if (token.current !== runToken) return;
@@ -61,7 +73,8 @@ export function useLiveRun(): {
       })
       .catch((caught: unknown) => {
         if (token.current !== runToken || controller.signal.aborted) return;
-        const message = caught instanceof DefenderError ? caught.message : "Cannot reach the defender server.";
+        const message =
+          caught instanceof DefenderError ? caught.message : "Cannot reach the defender server.";
         rememberError(message);
         setRunning(false);
       });
