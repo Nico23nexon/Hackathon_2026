@@ -1,0 +1,27 @@
+{
+  "local": true,
+  "network": "anvil",
+  "note": "Local anvil dry run only. These are not Fuji addresses. No Fuji deploy was run.",
+  "chainId": 43113,
+  "rpcUrl": "http://127.0.0.1:8547",
+  "admin": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+  "operator": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+  "implementation": "0x5FbDB2315678afecb367f032d93F642f64180aa3",
+  "zeroRulesProxy": "0xe7f1725E7734CE288F8367e1Bb143E90bb3F0512",
+  "protectedProxy": "0x9fE46736679d2D9a65F0992F2272dE9f3c7fa6e0",
+  "zeroRulesActor": "0xDc64a140Aa3E981100a9becA4E685f962f0cF6C9",
+  "protectedActor": "0x5FC8d32690cc91D4c39d9d3abcBD16989F875707",
+  "abis": {
+    "SampleBank": "out/SampleBank.sol/SampleBank.json",
+    "FirewallProxy": "out/FirewallProxy.sol/FirewallProxy.json",
+    "DemoActor": "out/DemoActor.sol/DemoActor.json"
+  },
+  "measuredGas": {
+    "unprotectedRunFirst": 653427,
+    "unprotectedRunLater": 579427,
+    "protectedRunRevert": 306941,
+    "resetFirst": 117061,
+    "resetLater": 82861,
+    "documentedProtectedGasLimit": 1000000
+  }
+}
