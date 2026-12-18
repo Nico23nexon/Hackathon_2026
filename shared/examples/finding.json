@@ -1,0 +1,5 @@
+{
+  "id": "finding-deposit-bound",
+  "title": "Deposit bound",
+  "property": "a user never receives more than they deposited"
+}

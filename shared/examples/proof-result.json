@@ -1,0 +1,9 @@
+{
+  "passed": false,
+  "attempts": 0,
+  "propertiesHold": false,
+  "normalUseWorks": false,
+  "rules": [],
+  "testResults": [],
+  "detail": "MOCK: foundation example. Proof loop is not implemented."
+}

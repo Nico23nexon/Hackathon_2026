@@ -1,0 +1,4 @@
+{
+  "type": "MAX_OUTFLOW_PER_TX",
+  "maxWei": "1000000000000000000"
+}

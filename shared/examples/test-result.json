@@ -1,0 +1,7 @@
+{
+  "findingId": "finding-deposit-bound",
+  "property": "MOCK: schema example only, not a Foundry run",
+  "held": false,
+  "runs": 0,
+  "detail": "MOCK: foundation example. Foundry has not checked this property."
+}
