@@ -110,7 +110,7 @@ function readBankWei(value: unknown): string | null {
   return null;
 }
 
-export async function createRun(signal: AbortSignal): Promise<string> {
+export async function createRun(signal: AbortSignal, source?: string): Promise<string> {
   const url = `${defenderBaseUrl()}/runs`;
   let response: Response;
   try {
@@ -120,7 +120,7 @@ export async function createRun(signal: AbortSignal): Promise<string> {
         accept: "application/json",
         "content-type": "application/json",
       },
-      body: "{}",
+      body: source === undefined ? "{}" : JSON.stringify({ source }),
       signal,
     });
   } catch {
@@ -128,7 +128,7 @@ export async function createRun(signal: AbortSignal): Promise<string> {
   }
 
   if (!response.ok) {
-    throw new DefenderError(`POST /runs failed (${response.status}) at ${url}.`);
+    throw new DefenderError(await readServerError(response, `POST /runs failed (${response.status}) at ${url}.`));
   }
 
   let body: unknown;
@@ -143,6 +143,19 @@ export async function createRun(signal: AbortSignal): Promise<string> {
     throw new DefenderError(`Defender response from ${url} did not include a run id.`);
   }
   return runId;
+}
+
+async function readServerError(response: Response, fallback: string): Promise<string> {
+  try {
+    const body: unknown = await response.json();
+    if (typeof body === "object" && body !== null && "error" in body && typeof body.error === "string") {
+      const message = body.error.trim();
+      if (message !== "") return message;
+    }
+  } catch {
+    // Keep the fallback when the error body is not JSON.
+  }
+  return fallback;
 }
 
 function readRunId(body: unknown): string | null {

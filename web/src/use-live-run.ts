@@ -7,11 +7,14 @@ export function useLiveRun(onBalances: (balances: BankBalances) => void): {
   events: DemoRunEvent[];
   running: boolean;
   error: string | null;
+  kind: "demo" | "contract" | null;
   start: () => void;
+  startContract: (source: string) => void;
 } {
   const [events, setEvents] = useState<DemoRunEvent[]>([]);
   const [running, setRunning] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [kind, setKind] = useState<"demo" | "contract" | null>(null);
   const closeStream = useRef<(() => void) | null>(null);
   const abortRun = useRef<AbortController | null>(null);
   const token = useRef(0);
@@ -30,7 +33,7 @@ export function useLiveRun(onBalances: (balances: BankBalances) => void): {
     setError((current) => current ?? message);
   }
 
-  function start(): void {
+  function start(source?: string): void {
     const runToken = token.current + 1;
     token.current = runToken;
     abortRun.current?.abort();
@@ -42,17 +45,20 @@ export function useLiveRun(onBalances: (balances: BankBalances) => void): {
     setEvents([]);
     setError(null);
     setRunning(true);
+    setKind(source === undefined ? "demo" : "contract");
 
-    void fetchState(controller.signal)
-      .then((balances) => {
-        if (token.current !== runToken) return;
-        onBalancesRef.current(balances);
-      })
-      .catch(() => {
-        // Keep the last on-screen balances if refresh fails; the run still starts.
-      });
+    if (source === undefined) {
+      void fetchState(controller.signal)
+        .then((balances) => {
+          if (token.current !== runToken) return;
+          onBalancesRef.current(balances);
+        })
+        .catch(() => {
+          // Keep the last on-screen balances if refresh fails; the run still starts.
+        });
+    }
 
-    void createRun(controller.signal)
+    void createRun(controller.signal, source)
       .then((runId) => {
         if (token.current !== runToken) return;
         closeStream.current = subscribeRunEvents(runId, {
@@ -80,5 +86,9 @@ export function useLiveRun(onBalances: (balances: BankBalances) => void): {
       });
   }
 
-  return { events, running, error, start };
+  function startContract(source: string): void {
+    start(source);
+  }
+
+  return { events, running, error, kind, start: () => start(), startContract };
 }
