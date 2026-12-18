@@ -68,6 +68,36 @@ contract DoubleWithdrawer {
     receive() external payable {}
 }
 
+/// @dev Withdraws 1 AVAX, then asks the next actor to withdraw during receive.
+///      MOCK local fixture only.
+contract NestedWithdrawer {
+    ISampleBank public immutable bank;
+    NestedWithdrawer public next;
+
+    constructor(address bank_) {
+        bank = ISampleBank(bank_);
+    }
+
+    function setNext(NestedWithdrawer next_) external {
+        next = next_;
+    }
+
+    function depositFunds() external payable {
+        bank.deposit{value: msg.value}();
+    }
+
+    function withdrawOnce() external {
+        bank.withdraw();
+    }
+
+    receive() external payable {
+        NestedWithdrawer nested = next;
+        if (address(nested) != address(0)) {
+            nested.withdrawOnce();
+        }
+    }
+}
+
 /// @notice Failing-first coverage for hidden outflow, per-transaction caps,
 ///         and multiple restricted selectors.
 contract FirewallRuleFixesTest is Test {
@@ -157,5 +187,42 @@ contract FirewallRuleFixesTest is Test {
             abi.encodeWithSelector(FirewallProxy.FirewallBlocked.selector, uint8(4))
         );
         bank.deposit{value: 1 ether}();
+    }
+
+    function test_threeNestedWithdrawalsPassAtThreeAvaxCap() public {
+        _enableTxCap(3 ether);
+        NestedWithdrawer actor = _nestedWithdrawChain();
+        actor.withdrawOnce();
+        assertEq(bank.balances(address(actor)), 0);
+    }
+
+    function test_threeNestedWithdrawalsBlockBelowThreeAvaxCap() public {
+        _enableTxCap(3 ether - 1);
+        NestedWithdrawer actor = _nestedWithdrawChain();
+        vm.expectRevert(
+            abi.encodeWithSelector(FirewallProxy.FirewallBlocked.selector, uint8(1))
+        );
+        actor.withdrawOnce();
+    }
+
+    function _enableTxCap(uint256 maxWei) internal {
+        uint8 ruleType = proxy.firewallRuleMaxOutflowPerTx();
+        vm.startPrank(admin);
+        proxy.firewallSetMaxOutflowPerTx(maxWei);
+        proxy.firewallSetRuleEnabled(ruleType, true);
+        vm.stopPrank();
+        assertFalse(proxy.firewallIsRuleEnabled(proxy.firewallRuleNoReentrancy()));
+    }
+
+    function _nestedWithdrawChain() internal returns (NestedWithdrawer first) {
+        NestedWithdrawer second = new NestedWithdrawer(address(proxy));
+        NestedWithdrawer third = new NestedWithdrawer(address(proxy));
+        first = new NestedWithdrawer(address(proxy));
+        first.setNext(second);
+        second.setNext(third);
+
+        first.depositFunds{value: 1 ether}();
+        second.depositFunds{value: 1 ether}();
+        third.depositFunds{value: 1 ether}();
     }
 }
