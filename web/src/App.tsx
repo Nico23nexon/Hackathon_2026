@@ -38,7 +38,7 @@ export function App() {
   const progress = progressFromEvents(events, running);
   const seconds = useStepClock(progress.active);
 
-  const [feedExpanded, setFeedExpanded] = useState(false);
+  const [feedExpanded, setFeedExpanded] = useState(true);
   const [panelOpen, setPanelOpen] = useState(false);
   const [source, setSource] = useState("");
 
@@ -54,14 +54,15 @@ export function App() {
   useEffect(() => {
     function onKey(event: KeyboardEvent): void {
       if (event.key === "Escape") {
+        if (panelOpen) {
+          if (running) return;
+          event.preventDefault();
+          setPanelOpen(false);
+          return;
+        }
         if (feedExpanded) {
           event.preventDefault();
           setFeedExpanded(false);
-          return;
-        }
-        if (panelOpen && !running) {
-          event.preventDefault();
-          setPanelOpen(false);
         }
         return;
       }
@@ -90,7 +91,7 @@ export function App() {
     <main
       className={[
         "screen",
-        feedExpanded ? "screen-feed-expanded" : "",
+        feedExpanded && !panelOpen ? "screen-feed-expanded" : "",
         panelOpen ? "screen-panel-open" : "",
       ]
         .filter(Boolean)
@@ -151,7 +152,12 @@ export function App() {
           />
         </div>
       )}
-      <Feed events={events} expanded={feedExpanded} onExpanded={setFeedExpanded} />
+      <Feed
+        events={events}
+        expanded={feedExpanded && !panelOpen}
+        canExpand={!panelOpen}
+        onExpanded={setFeedExpanded}
+      />
     </main>
   );
 }
@@ -208,7 +214,9 @@ function BankPanel({
   showEnd: boolean;
 }) {
   return (
-    <section className={`bank bank-${tone}`} aria-label={title}>
+    <section
+      className={`bank bank-${tone}${showEnd && bank.drained ? " bank-is-drained" : ""}${showEnd && bank.blocked ? " bank-is-blocked" : ""}`}
+      aria-label={title}>
       <p className="bank-kicker">{title}</p>
       <p className="balance" aria-live="polite">
         <AnimatedBalance balanceWei={bank.balanceWei} />
@@ -387,10 +395,12 @@ function ContractPanel({
 function Feed({
   events,
   expanded,
+  canExpand,
   onExpanded,
 }: {
   events: readonly DemoRunEvent[];
   expanded: boolean;
+  canExpand: boolean;
   onExpanded: (open: boolean) => void;
 }) {
   const listRef = useRef<HTMLOListElement>(null);
@@ -433,14 +443,16 @@ function Feed({
     >
       <div className="feed-head">
         <h2 className="feed-title">Live feed</h2>
-        <button
-          type="button"
-          className="feed-toggle"
-          onClick={() => onExpanded(!expanded)}
-          aria-expanded={expanded}
-        >
-          {expanded ? "Collapse" : "Expand"}
-        </button>
+        {canExpand ? (
+          <button
+            type="button"
+            className="feed-toggle"
+            onClick={() => onExpanded(!expanded)}
+            aria-expanded={expanded}
+          >
+            {expanded ? "Collapse" : "Expand"}
+          </button>
+        ) : null}
       </div>
       <ol
         className="feed"

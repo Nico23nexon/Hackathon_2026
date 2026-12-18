@@ -672,3 +672,135 @@ body {
     transition: none;
   }
 }
+
+/* Projector layout: full feed by default. Plain flex in the banks, so Safari never overlaps. */
+:root {
+  --active: #ffc247;
+  --running: #7db3ff;
+  --passed: #9fd8b4;
+}
+
+.screen-feed-expanded:not(.screen-panel-open) {
+  grid-template-rows: auto auto minmax(0, 1fr) 42vh;
+}
+
+.screen-feed-expanded:not(.screen-panel-open):has(.connection-error),
+.screen-feed-expanded:not(.screen-panel-open):has(.state-note) {
+  grid-template-rows: auto auto auto minmax(0, 1fr) 42vh;
+}
+
+.screen-feed-expanded:not(.screen-panel-open):has(.connection-error):has(.state-note) {
+  grid-template-rows: auto auto auto auto minmax(0, 1fr) 42vh;
+}
+
+.center-expanded {
+  height: 42vh;
+  max-height: 42vh;
+}
+
+.bank {
+  container-type: normal;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 0.5vh;
+  overflow: hidden;
+  transition: border-color 400ms ease, background-color 400ms ease;
+}
+
+.bank > * {
+  flex: 0 0 auto;
+}
+
+.balance,
+.screen-feed-expanded .balance {
+  align-self: flex-start;
+  font-size: clamp(2.2rem, 9.5vh, 6.5rem);
+  line-height: 1;
+}
+
+.end,
+.end-empty {
+  display: flex;
+  flex-flow: row wrap;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 0.4vh 1.4rem;
+  min-height: 0;
+}
+
+.end-name,
+.screen-feed-expanded .end-name {
+  flex: 0 0 100%;
+  font-size: clamp(2.2rem, 9.5vh, 6.5rem);
+  line-height: 1;
+}
+
+.end .explorer {
+  min-height: 0;
+  padding: 0.1rem 0;
+}
+
+.bank-unprotected .bank-kicker {
+  color: #e39a92;
+}
+
+.bank-protected .bank-kicker {
+  color: #a5d9b0;
+}
+
+.bank-unprotected {
+  border-top: 3px solid rgba(235, 77, 61, 0.55);
+}
+
+.bank-protected {
+  border-top: 3px solid rgba(112, 224, 133, 0.55);
+}
+
+.bank-is-drained {
+  border-color: var(--drained);
+  background: #2a1715;
+}
+
+.bank-is-blocked {
+  border-color: var(--blocked);
+  background: #15251a;
+}
+
+.bank-is-blocked .rule {
+  color: var(--blocked);
+}
+
+.progress-on {
+  color: var(--passed);
+}
+
+.progress-active {
+  background: rgba(255, 194, 71, 0.14);
+  border-color: var(--active);
+}
+
+.progress-active .progress-label,
+.progress-active .progress-seconds {
+  color: var(--active);
+}
+
+.progress-pulse {
+  background: var(--active);
+}
+
+.status-running {
+  color: var(--running);
+}
+
+.status-passed {
+  color: var(--passed);
+}
+
+.status-failed {
+  color: var(--active);
+}
+
+.feed-message {
+  color: #c9c9c9;
+}
