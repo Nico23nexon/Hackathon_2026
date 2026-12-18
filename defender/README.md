@@ -151,6 +151,16 @@ RUN_ID=$(curl -s -X POST http://127.0.0.1:8787/runs -H 'content-type: applicatio
 curl -sN "http://127.0.0.1:8787/runs/$RUN_ID/events"
 ```
 
+### Live Demo Mode (`POST /runs {}` & `POST /demo/reset`)
+
+When `contracts/deployments/fuji.json` (with `DEMO_OPERATOR_PRIVATE_KEY`) or `contracts/deployments/anvil-43113.local.json` (with `DEMO_ENABLED=1` or `DEMO_OPERATOR_PRIVATE_KEY`) is configured:
+
+- `POST /runs {}` executes `DemoActor.run()` with `0.01` AVAX on both proxies using the separate operator wallet (never admin), emitting real `balanceWei`, `txHash`, and decoded `FirewallBlocked` `ruleType` over SSE.
+- `POST /runs { "source": "<solidity>" }` still runs the Foundry proof loop.
+- `POST /demo/reset` deposits `0.05` AVAX back into `zeroRulesProxy`.
+
+Env vars: `DEMO_OPERATOR_PRIVATE_KEY`, `DEMO_DEPLOYMENTS_PATH`, `DEMO_RPC_URL`, `DEMO_ENABLED=1` (local Anvil only).
+
 ## Decision Log
 
 - **Plain mode uses zero-rule `FirewallProxy`**: aligns with `contracts/` (`new FirewallProxy` starts with zero rules) so constructor `initData` behavior is identical between plain and protected runs.

@@ -5,9 +5,11 @@ import { cors } from "hono/cors";
 import { streamSSE } from "hono/streaming";
 import { sampleBankSource } from "../src/fixtures.js";
 import { prove, type PickRules, type ProofEvent, type WriteProperties } from "../src/prove.js";
+import type { DemoController } from "./demo.js";
 
 export interface CreateAppOptions {
   isMockAgents?: boolean;
+  demo?: DemoController | null;
 }
 
 function parseCreateRunBody(raw: unknown): { source?: string } | string {
@@ -44,6 +46,7 @@ export function createApp(
   // shortcut: in-memory runs, lost on restart and never pruned; fine for demo.
   const runs = new Map<string, RunState>();
   const isMock = options?.isMockAgents ?? false;
+  const demo = options?.demo ?? null;
 
   function pushEvent(runId: string, run: RunState, event: ProofEvent): void {
     const validated = RunEventSchema.parse({
@@ -69,11 +72,43 @@ export function createApp(
     }
 
     const usingDefault = parsed.source === undefined;
-    const source = parsed.source ?? sampleBankSource;
     const runId = randomUUID();
     const run: RunState = { events: [], done: false, wake: new Set() };
     runs.set(runId, run);
 
+    if (usingDefault && demo !== null) {
+      pushEvent(runId, run, {
+        agent: "system",
+        status: "running",
+        message: demo.local ? "LOCAL ANVIL demo run started" : "Live demo run started",
+      });
+
+      void demo
+        .run((ev) => pushEvent(runId, run, ev))
+        .then(() => {
+          pushEvent(runId, run, {
+            agent: "system",
+            status: "passed",
+            message: "Demo run completed",
+          });
+        })
+        .catch((err: unknown) => {
+          const message = err instanceof Error ? err.message : String(err);
+          pushEvent(runId, run, {
+            agent: "system",
+            status: "failed",
+            message: `demo error: ${message}`,
+          });
+        })
+        .finally(() => {
+          run.done = true;
+          notifyAll(run);
+        });
+
+      return c.json({ runId }, 202);
+    }
+
+    const source = parsed.source ?? sampleBankSource;
     const startPrefix = isMock ? "MOCK agents: proof run started" : "Proof run started";
     pushEvent(runId, run, {
       agent: "system",
@@ -115,6 +150,19 @@ export function createApp(
       });
 
     return c.json({ runId }, 202);
+  });
+
+  app.post("/demo/reset", async (c) => {
+    if (demo === null) {
+      return c.json({ error: "Live demo wallet not configured" }, 503);
+    }
+    try {
+      const result = await demo.reset();
+      return c.json(result, 200);
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : String(err);
+      return c.json({ error: message }, 500);
+    }
   });
 
   app.get("/runs/:id/events", (c) => {

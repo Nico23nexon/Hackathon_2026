@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "check": "tsx src/runner.check.ts && tsx src/prove.check.ts && tsx server/server.check.ts",
+    "check": "tsx src/runner.check.ts && tsx src/prove.check.ts && tsx server/server.check.ts && tsx server/demo.check.ts",
     "server": "tsx server/index.ts"
   },
   "dependencies": {
