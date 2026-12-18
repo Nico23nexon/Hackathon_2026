@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
-import { cp, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { access, cp, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
-import { delimiter, join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   RULE_TYPES,
@@ -55,6 +55,31 @@ fs_permissions = []
 const REPO_ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const FIREWALL_PROXY_PATH = join(REPO_ROOT, "contracts", "src", "FirewallProxy.sol");
 const FORGE_STD_PATH = join(REPO_ROOT, "lib", "forge-std");
+/** Host svm caches, relative to HOME. Linux: ~/.local/share/svm. macOS: ~/Library/Application Support/svm or ~/.svm. */
+const SVM_HOME_RELATIVE_PATHS = [
+  [".local", "share", "svm"],
+  ["Library", "Application Support", "svm"],
+  [".svm"],
+] as const;
+
+async function linkExistingSvmCache(tmpHome: string): Promise<void> {
+  const hostHome = homedir();
+  for (const parts of SVM_HOME_RELATIVE_PATHS) {
+    const hostPath = join(hostHome, ...parts);
+    try {
+      await access(hostPath);
+    } catch {
+      continue;
+    }
+    const destPath = join(tmpHome, ...parts);
+    await mkdir(dirname(destPath), { recursive: true });
+    try {
+      await symlink(hostPath, destPath, "junction");
+    } catch {
+      // Offline compile will fail clearly if svm is unavailable.
+    }
+  }
+}
 
 function makeResult(
   input: RunTestInput,
@@ -370,13 +395,7 @@ export async function runTest(input: RunTestInput): Promise<TestResult> {
     await mkdir(join(tmp, "test"));
     await mkdir(join(tmp, "lib"));
     // Keep HOME isolated, but reuse the host svm solc cache for offline compiles.
-    const svmHost = join(homedir(), ".local", "share", "svm");
-    await mkdir(join(tmp, ".local", "share"), { recursive: true });
-    try {
-      await symlink(svmHost, join(tmp, ".local", "share", "svm"), "junction");
-    } catch {
-      // Offline compile will fail clearly if svm is unavailable.
-    }
+    await linkExistingSvmCache(tmp);
 
     try {
       await symlink(FORGE_STD_PATH, join(tmp, "lib", "forge-std"), "junction");

@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -14,6 +14,27 @@ const FORGE_STD = join(here, "..", "..", "lib", "forge-std");
 const HARNESS_SOURCE = join(here, "sandbox", "Harness.sol");
 const TIMEOUT_MS = 60_000;
 const FUZZ_SEED = "0x46495245";
+/** Host svm caches, relative to HOME. Linux: ~/.local/share/svm. macOS: ~/Library/Application Support/svm or ~/.svm. */
+const SVM_HOME_RELATIVE_PATHS = [
+  [".local", "share", "svm"],
+  ["Library", "Application Support", "svm"],
+  [".svm"],
+] as const;
+
+function linkExistingSvmCache(tmpHome: string): void {
+  const hostHome = homedir();
+  for (const parts of SVM_HOME_RELATIVE_PATHS) {
+    const hostPath = join(hostHome, ...parts);
+    if (!existsSync(hostPath)) continue;
+    const destPath = join(tmpHome, ...parts);
+    mkdirSync(dirname(destPath), { recursive: true });
+    try {
+      symlinkSync(hostPath, destPath, "junction");
+    } catch {
+      // Offline compile fails clearly if svm is missing.
+    }
+  }
+}
 
 const FOUNDRY_TOML = `[profile.default]
 src = "src"
@@ -47,12 +68,7 @@ export function prepareSandbox(source: string, findings: Finding[]): string {
   mkdirSync(join(dir, "src"));
   mkdirSync(join(dir, "test"));
   mkdirSync(join(dir, "lib"));
-  mkdirSync(join(dir, ".local", "share"), { recursive: true });
-  try {
-    symlinkSync(join(homedir(), ".local", "share", "svm"), join(dir, ".local", "share", "svm"), "junction");
-  } catch {
-    // Offline compile fails clearly if svm is missing.
-  }
+  linkExistingSvmCache(dir);
   symlinkSync(FORGE_STD, join(dir, "lib", "forge-std"), "junction");
   writeFileSync(join(dir, "foundry.toml"), FOUNDRY_TOML);
   writeFileSync(join(dir, "remappings.txt"), "forge-std/=lib/forge-std/src/\n");
