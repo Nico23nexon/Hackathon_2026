@@ -104,10 +104,11 @@ export function findingSetProblems(findings: Finding[], source: string): string[
       }
     }
   }
-  if (/\bfunction\s+initialize\s*\(/.test(stripComments(source))) {
+  if (sourceHasInitialize(source)) {
     for (const f of findings) {
       if (typeof f.testSource !== "string") continue;
-      if (/deployTarget\s*\([^;]*?,\s*""\s*\)/.test(stripComments(f.testSource))) {
+      const code = stripComments(f.testSource);
+      if (/deployTarget\s*\([\s\S]*?,\s*""\s*\)/.test(code) || !/\binitialize\b/.test(code)) {
         problems.push(
           `${f.id}: contract declares initialize(); deployTarget initData must be abi.encodeCall(...initialize, (...)), never ""`,
         );
@@ -168,8 +169,16 @@ function listField(raw: unknown, field: string): unknown[] {
   return (raw as Record<string, unknown[]>)[field]!;
 }
 
+function sourceHasInitialize(source: string): boolean {
+  return /\bfunction\s+initialize\s*\(/.test(stripComments(source));
+}
+
 /** Static checks that testSource follows the interface agreed with the defender runner. */
-export function testSourceProblems(finding: Finding & { testSource: string }, contractNames: string[]): string[] {
+export function testSourceProblems(
+  finding: Finding & { testSource: string },
+  contractNames: string[],
+  source?: string,
+): string[] {
   const problems: string[] = [];
   const code = stripComments(finding.testSource);
   const expected = testContractName(finding.id);
@@ -222,6 +231,14 @@ export function testSourceProblems(finding: Finding & { testSource: string }, co
   }
   if (!/\bdeployTarget\s*\(/.test(code)) problems.push("must deploy the target with deployTarget(...)");
   if (!/\bfunction\s+test\w*\s*\(/.test(code)) problems.push("must contain at least one test function");
+  if (source !== undefined && sourceHasInitialize(source)) {
+    // Proxy storage is empty; skipping initialize leaves NotInitialized on every call.
+    if (!/\binitialize\b/.test(code)) {
+      problems.push(
+        'source declares initialize(): deployTarget initData must be abi.encodeCall(...initialize, (...)), not ""',
+      );
+    }
+  }
 
   for (const [pattern, message] of FORBIDDEN_IN_TEST) {
     if (pattern.test(code)) problems.push(message);
@@ -258,7 +275,7 @@ export async function writeProperties(source: string, feedback?: string): Promis
       if (!FINDING_ID_PATTERN.test(finding.id)) problems.push(`findings[${index}].id "${finding.id}" is not kebab-case`);
       if (seen.has(finding.id)) problems.push(`findings[${index}].id "${finding.id}" is duplicated`);
       seen.add(finding.id);
-      for (const p of testSourceProblems(finding, contractNames)) {
+      for (const p of testSourceProblems(finding, contractNames, source)) {
         problems.push(`findings[${index}] (${finding.id}).testSource: ${p}`);
       }
       findings.push(finding);
