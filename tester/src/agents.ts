@@ -12,6 +12,7 @@ import {
   FINDING_ID_PATTERN,
   HARNESS_IMPORT,
   TARGET_IMPORT,
+  isNormalFindingId,
   testContractName,
 } from "./sandbox-layout.js";
 
@@ -105,7 +106,27 @@ export function testSourceProblems(finding: Finding & { testSource: string }, co
   for (const path of importPaths) {
     if (path !== HARNESS_IMPORT && path !== TARGET_IMPORT) problems.push(`import "${path}" is not allowed`);
   }
-  if (!importPaths.includes(HARNESS_IMPORT)) problems.push(`must import {Harness} from "${HARNESS_IMPORT}"`);
+  if (!importPaths.includes(HARNESS_IMPORT)) {
+    problems.push(`must import {Harness} or {Harness, ReentrantCaller} from "${HARNESS_IMPORT}"`);
+  }
+
+  const harnessImport = new RegExp(
+    `\\bimport\\s*\\{([^}]*)\\}\\s*from\\s*["']${HARNESS_IMPORT.replace(/[./]/g, "\\$&")}["']`,
+  );
+  const harnessNames =
+    harnessImport.exec(code)?.[1]?.split(",").map((s) => s.trim().split(/\s+/).pop() ?? "") ?? [];
+  if (!harnessNames.includes("Harness")) problems.push(`must import Harness from "${HARNESS_IMPORT}"`);
+  for (const name of harnessNames) {
+    if (name !== "Harness" && name !== "ReentrantCaller") {
+      problems.push(`import "${name}" from "${HARNESS_IMPORT}" is not allowed`);
+    }
+  }
+  if (harnessNames.includes("ReentrantCaller") && isNormalFindingId(finding.id)) {
+    problems.push("normal-* findings must not use ReentrantCaller");
+  }
+  if (harnessNames.includes("ReentrantCaller") && !/\bdeployReentrantCaller\s*\(/.test(code)) {
+    problems.push("must call deployReentrantCaller(...) when importing ReentrantCaller");
+  }
 
   const targetImport = new RegExp(`\\bimport\\s*\\{([^}]*)\\}\\s*from\\s*["']${TARGET_IMPORT.replace(/[./]/g, "\\$&")}["']`);
   const imported = targetImport.exec(code)?.[1]?.split(",").map((s) => s.trim().split(/\s+/)[0] ?? "") ?? [];
@@ -168,6 +189,14 @@ export async function writeProperties(source: string, feedback?: string): Promis
     });
 
     if (findings.length === 0) problems.push("no findings returned");
+    const normals = findings.filter((f) => isNormalFindingId(f.id));
+    const properties = findings.filter((f) => !isNormalFindingId(f.id));
+    if (normals.length !== 1) {
+      problems.push(`exactly one finding id must start with "normal-" (found ${normals.length})`);
+    }
+    if (properties.length < 1 || properties.length > 2) {
+      problems.push(`need 1 or 2 safety findings besides normal-* (found ${properties.length})`);
+    }
     if (problems.length > 0) throw new AgentOutputError(problems.join("\n"));
     return findings;
   });

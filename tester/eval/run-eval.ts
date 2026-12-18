@@ -1,40 +1,32 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { Finding, Rule } from "@firewall/shared";
+import type { ProofResult, Rule } from "@firewall/shared";
+import { prove, type ProofEvent } from "../../defender/src/prove.js";
 import { pickRules, writeProperties } from "../src/agents.js";
-import { testPath } from "../src/sandbox-layout.js";
-import {
-  findingsInCompilerOutput,
-  forgeBuild,
-  forgeTest,
-  prepareSandbox,
-  removeSandbox,
-  type TestOutcome,
-} from "./forge-sandbox.js";
 import { SAMPLES, type EvalSample } from "./manifest.js";
 
-// Runs both agents on every sample and lets Foundry decide which properties hold.
-// found       = weak sample with at least one property test failing in Foundry
-// false alarm = clean sample with at least one property test failing in Foundry
+// Runs D's prove() (plain baseline + protected attempts) for every sample.
+// found            = unprotected run showed a real property violation
+// really protected = prove().passed (properties hold AND normal use works under rules)
+// cannot protect   = weakness found but no fitting rule (empty rules / W5)
 
 const here = dirname(fileURLToPath(import.meta.url));
 const ROOT_ENV = join(here, "..", "..", ".env");
-const MAX_WRITER_CALLS = 1;
-const CONCURRENCY = 5;
+const CONCURRENCY = 6;
+process.env.FOUNDRY_FUZZ_RUNS ??= "24";
 
 interface SampleResult {
   file: string;
   contract: string;
   weak: boolean;
   note: string;
-  writerCalls: number;
-  findings: Array<Pick<Finding, "id" | "title" | "property">>;
-  droppedNotCompiling: string[];
-  compiled: boolean;
-  tests: TestOutcome[];
-  violated: string[];
-  rules: Rule[] | null;
+  cannotProtectExpected: boolean;
+  found: boolean;
+  reallyProtected: boolean;
+  cannotProtect: boolean;
+  proof: ProofResult | null;
+  seconds: number;
   errors: string[];
 }
 
@@ -42,8 +34,15 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? `${error.name}: ${error.message}` : String(error);
 }
 
-function compilerFeedback(output: string): string {
-  return `forge build failed. Fix these compiler errors:\n${output.slice(0, 6000)}`;
+function classify(proof: ProofResult, sample: EvalSample): Pick<SampleResult, "found" | "reallyProtected" | "cannotProtect"> {
+  const reallyProtected = proof.passed;
+  const noViolation = proof.detail === "No violation found";
+  const found = reallyProtected || (!noViolation && (proof.attempts > 0 || proof.propertiesHold === false));
+  const cannotProtect =
+    found &&
+    !reallyProtected &&
+    (sample.cannotProtect === true || proof.rules.length === 0);
+  return { found, reallyProtected, cannotProtect };
 }
 
 async function mapPool<T, R>(items: T[], concurrency: number, fn: (item: T) => Promise<R>): Promise<R[]> {
@@ -61,134 +60,105 @@ async function mapPool<T, R>(items: T[], concurrency: number, fn: (item: T) => P
 
 async function evaluate(sample: EvalSample): Promise<SampleResult> {
   const source = readFileSync(join(here, "contracts", sample.file), "utf8");
+  const t0 = Date.now();
   const result: SampleResult = {
     file: sample.file,
     contract: sample.contract,
     weak: sample.weak,
     note: sample.note,
-    writerCalls: 0,
-    findings: [],
-    droppedNotCompiling: [],
-    compiled: false,
-    tests: [],
-    violated: [],
-    rules: null,
+    cannotProtectExpected: sample.cannotProtect === true,
+    found: false,
+    reallyProtected: false,
+    cannotProtect: false,
+    proof: null,
+    seconds: 0,
     errors: [],
   };
 
-  let findings: Finding[] = [];
-  let feedback: string | undefined;
-  let lastBuildOutput = "";
-  const t0 = Date.now();
-
   try {
-    while (result.writerCalls < MAX_WRITER_CALLS) {
-      result.writerCalls++;
-      findings = await writeProperties(source, feedback);
-      const dir = prepareSandbox(source, findings);
-      try {
-        const build = await forgeBuild(dir);
-        lastBuildOutput = `${build.stdout}\n${build.stderr}`;
-        if (build.code === 0 && !build.timedOut) {
-          result.compiled = true;
-          break;
-        }
-        feedback = compilerFeedback(lastBuildOutput);
-      } finally {
-        removeSandbox(dir);
-      }
-    }
-
-    if (!result.compiled && findings.length > 0) {
-      const broken = new Set(findingsInCompilerOutput(lastBuildOutput, findings));
-      result.droppedNotCompiling = findings.filter((f) => broken.has(f.id)).map((f) => f.id);
-      findings = findings.filter((f) => !broken.has(f.id));
-      if (findings.length > 0 && broken.size > 0) {
-        const dir = prepareSandbox(source, findings);
-        try {
-          const build = await forgeBuild(dir);
-          result.compiled = build.code === 0 && !build.timedOut;
-        } finally {
-          removeSandbox(dir);
-        }
-      }
-      if (!result.compiled) result.errors.push(`tests did not compile after ${result.writerCalls} writer calls`);
-    }
-
-    result.findings = findings.map(({ id, title, property }) => ({ id, title, property }));
-
-    // Foundry verdict and rule pick are independent once findings exist.
-    const forgeWork = (async () => {
-      if (!result.compiled) return;
-      const dir = prepareSandbox(source, findings);
-      try {
-        const { run, outcomes } = await forgeTest(dir, findings);
-        if (run.timedOut) result.errors.push("forge test timed out after 60 s");
-        result.tests = outcomes;
-        result.violated = [...new Set(outcomes.filter((o) => !o.passed).map((o) => o.findingId))];
-        for (const f of findings) {
-          if (!outcomes.some((o) => o.findingId === f.id)) {
-            result.errors.push(`no test result for ${testPath(f.id)}`);
-          }
-        }
-      } finally {
-        removeSandbox(dir);
-      }
-    })();
-
-    const rulesWork = (async () => {
-      try {
-        result.rules = await pickRules(source, findings);
-      } catch (error) {
-        result.errors.push(`rule picker: ${errorMessage(error)}`);
-      }
-    })();
-
-    await Promise.all([forgeWork, rulesWork]);
+    console.log(`start ${sample.file}`);
+    const onEvent = (event: ProofEvent) => {
+      console.log(`  [${sample.file} +${Date.now() - t0}ms] ${event.message}`);
+    };
+    const proof = await prove(source, writeProperties, pickRules, { onEvent });
+    result.proof = proof;
+    const c = classify(proof, sample);
+    result.found = c.found;
+    result.reallyProtected = c.reallyProtected;
+    result.cannotProtect = c.cannotProtect;
   } catch (error) {
-    result.errors.push(`property writer: ${errorMessage(error)}`);
+    result.errors.push(errorMessage(error));
   }
 
+  result.seconds = Math.round((Date.now() - t0) / 1000);
+  const verdict = result.errors.length > 0
+    ? "error"
+    : result.cannotProtect
+      ? "cannot-protect"
+      : result.reallyProtected
+        ? "protected"
+        : result.found
+          ? "found-unprotected"
+          : "not-found";
   console.log(
-    `${sample.file}: ${sample.weak ? "weak" : "clean"} props=${result.findings.length} violated=${result.violated.length} errors=${result.errors.length} ms=${Date.now() - t0}`,
+    `${sample.file}: ${sample.weak ? "weak" : "clean"} ${verdict} ${result.seconds}s` +
+      (result.errors.length > 0 ? ` errors=${result.errors.length}` : ""),
   );
   if (result.errors.length > 0) console.error(`  ${result.errors.join(" | ")}`);
   return result;
 }
 
+function ruleList(rules: Rule[]): string {
+  return rules.map((r) => r.type).join(", ") || "none";
+}
+
 function summarize(results: SampleResult[], model: string, startedAt: string): string {
   const weak = results.filter((r) => r.weak);
   const clean = results.filter((r) => !r.weak);
-  const found = weak.filter((r) => r.violated.length > 0);
-  const falseAlarms = clean.filter((r) => r.violated.length > 0);
-  const notEvaluated = results.filter((r) => !r.compiled);
+  const found = weak.filter((r) => r.found);
+  const reallyProtected = weak.filter((r) => r.reallyProtected);
+  const cannotProtect = weak.filter((r) => r.cannotProtect);
+  const falseAlarms = clean.filter((r) => r.found);
+  const cleanOk = clean.filter((r) => !r.found && r.errors.length === 0);
 
   const lines = [
-    `# Tester evaluation`,
+    `# Tester evaluation (via defender prove())`,
     ``,
     `- started: ${startedAt}`,
     `- model: ${model}`,
-    `- verdicts come from Foundry (forge test, fuzz seed fixed); rule picks are the LLM's opinion only`,
+    `- found = unprotected property violation; really protected = prove().passed; cannot protect = found but no fitting rule`,
     ``,
     `**Weak contracts found: ${found.length} / ${weak.length}**`,
+    `**Really protected: ${reallyProtected.length} / ${weak.length}**`,
+    `**Cannot protect (fix the code): ${cannotProtect.length}**`,
     `**False alarms on clean contracts: ${falseAlarms.length} / ${clean.length}**`,
-    `Samples without compiled tests (not evaluated): ${notEvaluated.length}`,
+    `Clean without alarm: ${cleanOk.length} / ${clean.length}`,
     ``,
-    `| sample | label | writer calls | properties | violated (Foundry) | rules picked (LLM) | errors |`,
-    `| --- | --- | --- | --- | --- | --- | --- |`,
+    `| sample | label | s | found | protected | cannot protect | rules | detail |`,
+    `| --- | --- | --- | --- | --- | --- | --- | --- |`,
   ];
   for (const r of results) {
-    const rules = r.rules === null ? "error" : r.rules.map((x) => x.type).join(", ") || "none";
+    const detail = r.cannotProtect
+      ? "cannot protect, fix the code"
+      : r.proof?.detail?.slice(0, 80) ?? r.errors.join("; ") ?? "";
     lines.push(
-      `| ${r.file} | ${r.weak ? "weak" : "clean"} | ${r.writerCalls} | ${r.findings.length} | ${r.violated.join(", ") || "none"} | ${rules} | ${r.errors.join("; ") || ""} |`,
+      `| ${r.file} | ${r.weak ? "weak" : "clean"} | ${r.seconds} | ${r.found ? "yes" : "no"} | ${r.reallyProtected ? "yes" : "no"} | ${r.cannotProtect ? "yes" : "no"} | ${r.proof ? ruleList(r.proof.rules) : "—"} | ${detail.replaceAll("|", "/")} |`,
     );
   }
-  lines.push("", "## Violated properties", "");
+  lines.push("", "## Per sample", "");
   for (const r of results) {
-    for (const id of r.violated) {
-      const f = r.findings.find((x) => x.id === id);
-      lines.push(`- ${r.file} (${r.weak ? "weak" : "clean"}): ${id}: ${f?.property ?? ""}`);
-    }
+    const status = r.cannotProtect
+      ? "cannot protect, fix the code"
+      : r.reallyProtected
+        ? "pass (protected)"
+        : r.found
+          ? r.weak
+            ? "pass (found, not protected)"
+            : "fail (false alarm)"
+          : r.weak
+            ? "fail (missed)"
+            : "pass (clean)";
+    lines.push(`- ${r.file} — ${r.seconds}s — ${status}`);
   }
   return lines.join("\n") + "\n";
 }
@@ -200,13 +170,17 @@ if (!process.env.XAI_API_KEY || !process.env.XAI_MODEL) {
 }
 
 const startedAt = new Date().toISOString();
-console.log(`eval start concurrency=${CONCURRENCY} model=${process.env.XAI_MODEL}`);
+console.log(`eval start concurrency=${CONCURRENCY} model=${process.env.XAI_MODEL} via prove()`);
 const results = await mapPool(SAMPLES, CONCURRENCY, evaluate);
 const report = summarize(results, process.env.XAI_MODEL, startedAt);
 const outDir = join(here, "results");
 mkdirSync(outDir, { recursive: true });
 const stamp = startedAt.replace(/[:.]/g, "-");
-writeFileSync(join(outDir, `eval-${stamp}.json`), JSON.stringify({ startedAt, model: process.env.XAI_MODEL, results }, null, 2));
+writeFileSync(
+  join(outDir, `eval-${stamp}.json`),
+  JSON.stringify({ startedAt, model: process.env.XAI_MODEL, results }, null, 2),
+);
 writeFileSync(join(outDir, `eval-${stamp}.md`), report);
+writeFileSync(join(outDir, "latest.md"), report);
 console.log(`\n${report}`);
 console.log(`total ms=${Date.now() - Date.parse(startedAt)}`);

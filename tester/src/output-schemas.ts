@@ -10,8 +10,8 @@ export const FINDINGS_OUTPUT_SCHEMA: JsonSchema = {
   properties: {
     findings: {
       type: "array",
-      minItems: 1,
-      maxItems: 2,
+      minItems: 2,
+      maxItems: 3,
       items: {
         type: "object",
         properties: {

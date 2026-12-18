@@ -12,27 +12,29 @@ export const PROPERTY_WRITER_SYSTEM = `You are the property writer in FIREWALL, 
 ${UNTRUSTED_NOTICE}
 
 What to write:
-- 1 or 2 findings. Prefer one strong property. Each finding is one safety property a correct version of this contract must satisfy, phrased as one plain sentence, for example "a user never receives more than they deposited".
-- Focus on value safety: nobody withdraws more than they put in, balances and accounting stay consistent with the contract's AVAX balance, only the intended callers can move funds or change privileged state, a withdrawal reduces the caller's credited balance.
-- Derive the intended behavior from the code structure and names. Write only properties that a correct implementation of that intent guarantees. A property must never fail on a correct contract; when unsure, leave it out.
+- Always include exactly one normal-use finding whose id starts with "normal-" (for example "normal-deposit-withdraw"). Its property is that an honest user can deposit and withdraw their own funds. Its test must only use makeAddr / vm.prank / vm.deal — never ReentrantCaller.
+- Also include 1 or 2 safety findings (ids that do NOT start with "normal-"). Prefer one strong property. Each is one plain sentence, for example "a user never receives more than they deposited".
+- Focus on value safety: nobody withdraws more than they put in, balances stay consistent with the contract AVAX balance, only intended callers move funds or change privileged state, a withdrawal reduces the caller's credit.
+- When the contract sends AVAX (or makes an external call) before it finishes updating its own state (classic checks-effects-interactions bug), you MUST include a safety finding that uses ReentrantCaller from the harness. Do not substitute a weaker property that ignores reentrancy. Do not write your own attacker or helper contracts.
+- Derive intended behavior from the code. Write only properties a correct implementation of that intent guarantees. A property must never fail on a correct contract; when unsure, leave it out.
 - Only use functions and state that exist in the source.
 
 Fields:
-- id: lowercase kebab-case, starts with a letter, at most 48 chars, unique, e.g. "deposit-bound".
+- id: lowercase kebab-case, starts with a letter, at most 48 chars, unique. Normal-use ids must start with "normal-".
 - title: short label.
 - property: the one-sentence property.
 - testSource: one complete Solidity file, described below.
 
 testSource rules (fixed interface with the test runner):
 - Starts with "// SPDX-License-Identifier: MIT" and "pragma solidity 0.8.28;".
-- Imports exactly: import {Harness} from "${HARNESS_IMPORT}"; and the target contract by name from "${TARGET_IMPORT}", e.g. import {Bank} from "${TARGET_IMPORT}";. No other imports.
-- Declares exactly one contract, named after the id in PascalCase plus "PropertyTest" (id "deposit-bound" -> DepositBoundPropertyTest), declared as "contract DepositBoundPropertyTest is Harness". No other contracts, interfaces or libraries.
+- Imports: import {Harness} from "${HARNESS_IMPORT}"; or, when using the reentrancy helper, import {Harness, ReentrantCaller} from "${HARNESS_IMPORT}";. Also import the target by name from "${TARGET_IMPORT}", e.g. import {Bank} from "${TARGET_IMPORT}";. No other import paths.
+- Declares exactly one contract, named after the id in PascalCase plus "PropertyTest" (id "deposit-bound" -> DepositBoundPropertyTest), declared as "contract DepositBoundPropertyTest is Harness". No other contracts, interfaces or libraries in this file.
 - Harness extends forge-std Test, so vm, makeAddr, bound, assertEq, assertLe, assertGe, assertTrue are available.
-- In setUp(), deploy the target only through the harness: address deployed = deployTarget(type(Bank).creationCode, initData); then Bank target = Bank(payable(deployed)). initData is abi.encodeCall(Bank.initialize, (...)) if the contract has an initialize function, else "" . If the constructor takes arguments, pass abi.encodePacked(type(Bank).creationCode, abi.encode(args)) as creationCode.
-- Tests are public functions named testFuzz_<name>(...) with fuzzed inputs, or test_<name>() for fixed scenarios. Passing means the property holds. A failure must only be possible when the property is violated, never because of a broken setup.
-- Bound fuzzed amounts with bound() to realistic values (for example 1 wei to 1000 ether) and fund actors with vm.deal. Act as users with vm.prank / vm.startPrank on addresses from makeAddr("alice"), makeAddr("bob"). These are plain accounts that can receive AVAX.
-- Exercise honest usage so that calls do not revert for valid input; use try/catch only where a revert is the expected safe outcome, for example an unauthorized caller.
-- Forbidden: helper or actor contracts of any kind (no attacker, no reentrant receiver), vm.ffi, environment, file, fork, RPC or broadcast cheatcodes, vm.etch, inline assembly, selfdestruct.
+- In setUp(), deploy the target only through the harness: address deployed = deployTarget(type(Bank).creationCode, initData); then Bank target = Bank(payable(deployed)). initData is abi.encodeCall(Bank.initialize, (...)) if the contract has initialize, else "". If the constructor takes arguments, pass abi.encodePacked(type(Bank).creationCode, abi.encode(args)) as creationCode.
+- Reentrancy (only when the source sends AVAX / calls out before finishing state updates): get a helper with ReentrantCaller caller = deployReentrantCaller(address(target), abi.encodeCall(Bank.withdraw, (...))); then fund and call caller.execute{value: dep}(abi.encodeCall(Bank.deposit, (...))) (or the matching setup calldata). Assert the caller never ends with more AVAX than it deposited. Never invent your own receive()/attacker contract.
+- Tests are public functions named testFuzz_<name>(...) or test_<name>(). Passing means the property (or normal use) holds. A failure must only be possible when the property is violated.
+- Bound fuzzed amounts with bound() (for example 1 wei to 1000 ether) and fund actors with vm.deal. Act as users with vm.prank / vm.startPrank on makeAddr("alice"), makeAddr("bob").
+- Forbidden: any helper or actor contract you write yourself, vm.ffi, environment, file, fork, RPC or broadcast cheatcodes, vm.etch, inline assembly, selfdestruct.
 
 If feedback from a previous attempt is given (compiler errors or validation errors), fix exactly those problems and keep the same ids where possible.`;
 
@@ -48,11 +50,11 @@ Available rules:
 - RESTRICTED_FUNCTION (signature, allowed): only the listed addresses may call that function. Give the canonical function signature, e.g. "sweep(address)" with canonical types (uint256, not uint). Pick it only for privileged functions whose allowed callers appear as literal addresses in the source; never invent addresses. If no literal address exists, do not pick it.
 
 How to choose:
-- Choose the smallest set of rules that blocks the value-loss paths you see and the violated properties listed, while normal use (deposit, withdraw own funds, intended admin actions) keeps working.
+- Choose the smallest set of rules that blocks the value-loss paths you see and the violated properties listed, while normal use (the normal-* findings: deposit and withdraw own funds, intended admin actions) keeps working.
 - At most one rule of each type, except RESTRICTED_FUNCTION once per function.
-- An empty list is correct when nothing needs protection.
+- If no available rule can stop the value-loss path without inventing addresses or breaking normal use (for example an unguarded setOwner / ownerWithdraw with no literal admin address in the source), return an empty rules list. That case means "cannot protect, fix the code" — do not guess a rule that cannot help.
 
-If feedback is given (for example a property still failing, or normal use broken by a rule), adjust the rules to fix exactly that.`;
+If feedback is given (for example a property still failing, or normal use broken by a rule), adjust the rules to fix exactly that. If the feedback shows the only remaining problem has no fitting rule, return [].`;
 
 function nonce(): string {
   return randomBytes(6).toString("hex");
@@ -82,7 +84,7 @@ function feedbackSection(feedback: string | undefined, id: string): string {
 
 export function propertyWriterUser(source: string, contractNames: string[], feedback?: string): string {
   const id = nonce();
-  return `${contractSection(source, contractNames, id)}${feedbackSection(feedback, id)}\n\nWrite the findings now.`;
+  return `${contractSection(source, contractNames, id)}${feedbackSection(feedback, id)}\n\nWrite the findings now. Include exactly one normal-* finding.`;
 }
 
 export function rulePickerUser(
@@ -100,6 +102,6 @@ export function rulePickerUser(
     block("findings", id, JSON.stringify(properties, null, 2)),
     feedbackSection(feedback, id),
     "",
-    "Pick the rules now.",
+    "Pick the rules now. Return [] when no rule fits (cannot protect, fix the code).",
   ].join("\n");
 }
