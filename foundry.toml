@@ -1,0 +1,10 @@
+[profile.default]
+src = "contracts/src"
+test = "contracts/test"
+script = "contracts/script"
+out = "out"
+libs = ["lib"]
+solc_version = "0.8.28"
+auto_detect_solc = false
+ffi = false
+fs_permissions = []
