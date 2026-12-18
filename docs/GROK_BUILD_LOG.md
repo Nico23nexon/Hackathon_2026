@@ -7,3 +7,4 @@
 - 2026-12-18: First `make check` failed because shared example validation could not resolve `.js` imports under Node strip-types; removed that runner so typecheck is `tsc --noEmit`.
 - 2026-12-18: Re-ran `make check`; forge build, forge test, and typecheck passed.
 - 2026-12-18: Applied pre-merge foundation fixes: rule/run-event/finding schemas, tsx example validation in `make check`, owner notes, and README clone steps. No product features.
+- 2026-12-18: Restored required RESTRICTED_FUNCTION.selector and added optional RunEvent.target. Updated matching example JSON.

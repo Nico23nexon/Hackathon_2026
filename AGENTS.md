@@ -28,7 +28,7 @@ Edit only your own folder. If you need a change elsewhere, ask its owner.
 
 FirewallProxy forwards by delegatecall and checks rules before and after each call. EIP-1967 slots for implementation and admin. ERC-7201 namespace for firewall state. Balance before the call = address(this).balance - msg.value. A violated rule reverts with FirewallBlocked(uint8 ruleType). Only the admin changes rules. Protected contracts use initialize(), not a constructor.
 
-Rules: NO_REENTRANCY, MAX_OUTFLOW_PER_TX, MAX_OUTFLOW_PER_WINDOW, CALLER_OUTFLOW_LIMIT (a caller never gets out more than they put in), RESTRICTED_FUNCTION (`allowed`: non-empty list of addresses).
+Rules: NO_REENTRANCY, MAX_OUTFLOW_PER_TX, MAX_OUTFLOW_PER_WINDOW, CALLER_OUTFLOW_LIMIT (a caller never gets out more than they put in), RESTRICTED_FUNCTION (`selector`: 0x plus 8 hex chars; `allowed`: non-empty list of addresses).
 
 The LLM returns rule JSON only, never firewall Solidity.
 
