@@ -1,11 +1,11 @@
 import { randomUUID } from "node:crypto";
-import { MAX_SOURCE_CHARS, RunEventSchema, type RunEvent } from "@firewall/shared";
-import { Hono } from "hono";
+import { MAX_SOURCE_CHARS, RunEventSchema, type ProofResult, type RunEvent } from "@firewall/shared";
+import { Hono, type Context } from "hono";
 import { cors } from "hono/cors";
 import { streamSSE } from "hono/streaming";
 import { sampleBankFindings, sampleBankSource } from "../src/fixtures.js";
 import { prove, type PickRules, type ProofEvent, type WriteProperties } from "../src/prove.js";
-import type { DemoController } from "./demo.js";
+import { readDemoBalances, type DemoBalances, type DemoController } from "./demo.js";
 
 const SAMPLE_BANK_NORMAL_FINDINGS = sampleBankFindings.filter((f) => f.id.startsWith("normal-"));
 const DEFAULT_AI_TIMEOUT_MS = 120_000;
@@ -20,6 +20,7 @@ const RATE_LIMIT_RUNS = 10;
 export interface CreateAppOptions {
   isMockAgents?: boolean;
   demo?: DemoController | null;
+  readBalances?: () => Promise<DemoBalances | null>;
   aiTimeoutMs?: number;
   /** Shared secret required in Authorization: Bearer … or x-defender-token. Empty = local-only trust. */
   accessToken?: string;
@@ -69,12 +70,12 @@ function authorized(c: { req: { header: (name: string) => string | undefined } }
 }
 
 type TimedProofOutcome =
-  | { kind: "result"; result: Awaited<ReturnType<typeof prove>> }
+  | { kind: "result"; result: ProofResult }
   | { kind: "timeout" }
   | { kind: "error"; message: string };
 
 async function runProofWithTimeout(
-  runProof: (signal: AbortSignal) => Promise<Awaited<ReturnType<typeof prove>>>,
+  runProof: (signal: AbortSignal) => Promise<ProofResult>,
   timeoutMs: number,
 ): Promise<TimedProofOutcome> {
   const controller = new AbortController();
@@ -121,6 +122,8 @@ export function createApp(
   const runs = new Map<string, RunState>();
   const isMock = options?.isMockAgents ?? false;
   const demo = options?.demo ?? null;
+  const loadBalances =
+    options?.readBalances ?? (() => (demo !== null ? demo.readBalances() : readDemoBalances()));
   let demoBusy = false;
   let customInFlight = 0;
   const rateBuckets = new Map<string, { reset: number; runs: number; windowStart: number }>();
@@ -178,6 +181,27 @@ export function createApp(
     return null;
   }
 
+  const handleState = async (c: Context) => {
+    try {
+      const balances = await loadBalances();
+      if (balances === null) {
+        return c.json({ error: "Demo deployments not configured" }, 503);
+      }
+      return c.json(
+        {
+          unprotectedWei: balances.unprotected.balanceWei,
+          protectedWei: balances.protected.balanceWei,
+        },
+        200,
+      );
+    } catch (err: unknown) {
+      return c.json({ error: clientError(err, "Failed to read demo balances") }, 503);
+    }
+  };
+
+  app.get("/state", handleState);
+  app.get("/balances", handleState);
+
   app.post("/runs", async (c) => {
     const authErr = requireAuth(c);
     if (authErr) return c.json({ error: authErr.error }, authErr.status);
@@ -223,11 +247,78 @@ export function createApp(
     pushEvent(runId, run, {
       agent: "system",
       status: "running",
+      step: "read_contract",
       message: usingDefault ? `${startPrefix} using SampleBank` : startPrefix,
     });
 
     const normalFindings = usingDefault ? SAMPLE_BANK_NORMAL_FINDINGS : undefined;
+    const timeoutMs = Number.isFinite(aiTimeoutMs) && aiTimeoutMs > 0 ? aiTimeoutMs : DEFAULT_AI_TIMEOUT_MS;
+
     void (async () => {
+      if (willRunDemo && demo !== null) {
+        let aiActive = true;
+        const outcome = await runProofWithTimeout(
+          (signal) =>
+            prove(source, writeProperties, pickRules, {
+              ...(normalFindings !== undefined ? { normalFindings } : {}),
+              onEvent: (ev) => {
+                if (aiActive && !run.done) pushEvent(runId, run, ev);
+              },
+              signal,
+            }),
+          timeoutMs,
+        );
+        aiActive = false;
+
+        const targetLabel = demo.local ? "local Anvil" : "Fuji";
+        if (outcome.kind === "timeout") {
+          pushEvent(runId, run, {
+            agent: "system",
+            status: "failed",
+            step: "live_attack",
+            message: `AI proof did not finish within ${Math.round(timeoutMs / 1000)}s — continuing to ${targetLabel} live demo`,
+          });
+        } else if (outcome.kind === "error") {
+          pushEvent(runId, run, {
+            agent: "system",
+            status: "failed",
+            step: "live_attack",
+            message: `AI proof failed (${outcome.message}) — continuing to ${targetLabel} live demo`,
+          });
+        } else if (outcome.result.detail === "No violation found") {
+          pushEvent(runId, run, {
+            agent: "system",
+            status: "running",
+            step: "live_attack",
+            message: `AI found no violation — continuing to ${targetLabel} live demo`,
+          });
+        } else if (!outcome.result.passed) {
+          pushEvent(runId, run, {
+            agent: "system",
+            status: "failed",
+            step: "live_attack",
+            message: `AI proof did not pass after ${outcome.result.attempts} attempt(s) — continuing to ${targetLabel} live demo`,
+          });
+        } else {
+          pushEvent(runId, run, {
+            agent: "system",
+            status: "running",
+            step: "live_attack",
+            message: `Proof passed — starting ${targetLabel} live demo`,
+          });
+        }
+
+        const demoResult = await demo.run((ev) => pushEvent(runId, run, ev));
+        const ok = demoResult.unprotected === "drained" && demoResult.protected === "blocked";
+        pushEvent(runId, run, {
+          agent: "system",
+          status: ok ? "passed" : "failed",
+          step: "live_attack",
+          message: ok ? "Live demo completed" : "Live demo finished with unexpected bank outcome",
+        });
+        return;
+      }
+
       const outcome = await runProofWithTimeout(
         (signal) =>
           prove(source, writeProperties, pickRules, {
@@ -237,14 +328,14 @@ export function createApp(
             },
             signal,
           }),
-        Number.isFinite(aiTimeoutMs) && aiTimeoutMs > 0 ? aiTimeoutMs : DEFAULT_AI_TIMEOUT_MS,
+        timeoutMs,
       );
 
       if (outcome.kind === "timeout") {
         pushEvent(runId, run, {
           agent: "system",
           status: "failed",
-          message: `proof timed out after ${Math.round(aiTimeoutMs / 1000)}s`,
+          message: `proof timed out after ${Math.round(timeoutMs / 1000)}s`,
         });
         return;
       }
@@ -268,34 +359,12 @@ export function createApp(
         return;
       }
 
-      if (!result.passed) {
-        pushEvent(runId, run, {
-          agent: "system",
-          status: "failed",
-          message: `proof failed after ${result.attempts} attempt(s)${result.detail ? `: ${result.detail}` : ""}`,
-        });
-        return;
-      }
-
-      if (willRunDemo && demo !== null) {
-        pushEvent(runId, run, {
-          agent: "system",
-          status: "running",
-          message: demo.local ? "Proof passed — starting local Anvil demo" : "Proof passed — starting Fuji live demo",
-        });
-        await demo.run((ev) => pushEvent(runId, run, ev));
-        pushEvent(runId, run, {
-          agent: "system",
-          status: "passed",
-          message: "Proof and live demo completed",
-        });
-        return;
-      }
-
       pushEvent(runId, run, {
         agent: "system",
-        status: "passed",
-        message: `proof passed after ${result.attempts} attempt(s)`,
+        status: result.passed ? "passed" : "failed",
+        message: result.passed
+          ? `proof passed after ${result.attempts} attempt(s)`
+          : `proof failed after ${result.attempts} attempt(s)${result.detail ? `: ${result.detail}` : ""}`,
       });
     })()
       .catch((err: unknown) => {
