@@ -62,7 +62,7 @@ Admin and inspection functions use the `firewall` prefix so they do not hide fun
 
 A violated rule reverts with `FirewallBlocked(uint8 ruleType)`.
 
-`balanceBefore` is `address(this).balance - msg.value`. For `MAX_OUTFLOW_PER_TX`, `MAX_OUTFLOW_PER_WINDOW`, and `CALLER_OUTFLOW_LIMIT`, gross outflow of a call is `balanceBefore + msg.value + msg.value of nested calls - balanceAfter`, never below zero. Each caller is charged only the exclusive outflow of its own call, without nested calls. `MAX_OUTFLOW_PER_TX` adds those exclusive amounts across every call in the same transaction, using transient storage.
+`balanceBefore` is `address(this).balance - msg.value`. For `MAX_OUTFLOW_PER_TX`, `MAX_OUTFLOW_PER_WINDOW`, and `CALLER_OUTFLOW_LIMIT`, gross outflow of a call is `balanceBefore + msg.value + msg.value of nested calls - balanceAfter`, never below zero. Each caller is charged only the exclusive outflow of its own call, without nested calls. A parent frame subtracts the child's full outflow, exclusive plus nested amounts. `MAX_OUTFLOW_PER_TX` adds those exclusive amounts across every call in the same transaction, using transient storage.
 
 `CALLER_OUTFLOW_LIMIT` records every caller's deposits and attributed outflow even while the rule is off, so an honest user who deposited earlier can still withdraw after the admin enables it.
 
