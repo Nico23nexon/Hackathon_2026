@@ -13,6 +13,7 @@ export const RunEventSchema = z.object({
   txHash: txHash.optional(),
   ruleType: z.enum(RULE_TYPES).optional(),
   balanceWei: weiAmount.optional(),
+  target: z.enum(["unprotected", "protected"]).optional(),
 });
 
 export type RunEvent = z.infer<typeof RunEventSchema>;

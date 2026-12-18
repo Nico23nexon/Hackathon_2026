@@ -1,4 +1,5 @@
 {
   "type": "RESTRICTED_FUNCTION",
+  "selector": "0x2e1a7d4d",
   "allowed": ["0x0000000000000000000000000000000000000001"]
 }

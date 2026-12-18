@@ -6,5 +6,6 @@
   "message": "MOCK: foundation schema example. No run has started.",
   "txHash": "0x0000000000000000000000000000000000000000000000000000000000000000",
   "ruleType": "NO_REENTRANCY",
-  "balanceWei": "0"
+  "balanceWei": "0",
+  "target": "unprotected"
 }

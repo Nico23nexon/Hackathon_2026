@@ -2,6 +2,7 @@ import { z } from "zod";
 
 const weiAmount = z.string().regex(/^[0-9]+$/, "wei amount must be a decimal integer string");
 const address = z.string().regex(/^0x[0-9a-fA-F]{40}$/, "address must be 0x plus 40 hex chars");
+const selector = z.string().regex(/^0x[0-9a-fA-F]{8}$/, "selector must be 0x plus 8 hex chars");
 
 export const NoReentrancyRuleSchema = z.object({
   type: z.literal("NO_REENTRANCY"),
@@ -24,6 +25,7 @@ export const CallerOutflowLimitRuleSchema = z.object({
 
 export const RestrictedFunctionRuleSchema = z.object({
   type: z.literal("RESTRICTED_FUNCTION"),
+  selector,
   allowed: z.array(address).min(1),
 });
 
