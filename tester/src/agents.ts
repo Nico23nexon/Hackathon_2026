@@ -104,6 +104,16 @@ export function findingSetProblems(findings: Finding[], source: string): string[
       }
     }
   }
+  if (/\bfunction\s+initialize\s*\(/.test(stripComments(source))) {
+    for (const f of findings) {
+      if (typeof f.testSource !== "string") continue;
+      if (/deployTarget\s*\([^;]*?,\s*""\s*\)/.test(stripComments(f.testSource))) {
+        problems.push(
+          `${f.id}: contract declares initialize(); deployTarget initData must be abi.encodeCall(...initialize, (...)), never ""`,
+        );
+      }
+    }
+  }
   return problems;
 }
 

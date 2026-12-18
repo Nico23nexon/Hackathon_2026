@@ -4,6 +4,7 @@ export {
   declaredContracts,
   testSourceProblems,
   findingSetProblems,
+  reentrancyTestProblems,
   sourceSendsAvax,
   AgentOutputError,
 } from "./agents.js";
