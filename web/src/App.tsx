@@ -121,7 +121,7 @@ export function App() {
         .join(" ")}
     >
       <header className="top">
-        <p className="wordmark">FIREWALL</p>
+        <p className="wordmark">DRAINPROOF</p>
         <div className="top-actions">
           <button type="button" className="run-quiet" onClick={() => setInfoOpen(true)}>
             How it works

@@ -1,8 +1,10 @@
-# FIREWALL
+![Drainproof, the AI firewall for smart contracts. Without it the bank is drained, with it the attack is blocked.](docs/banner.png)
 
-**Same code. Same attack. One has a firewall.**
+# Drainproof
 
-FIREWALL finds bugs in smart contracts, proves them, and blocks the attack. It is a defensive tool for developers who check their own contracts before and after they ship.
+**The AI firewall for smart contracts.** Same code. Same attack. One has a firewall.
+
+Drainproof finds bugs in smart contracts, proves them, and blocks the attack. It is a defensive tool for developers who check their own contracts before and after they ship.
 
 [Watch the 46 second demo](site/assets/demo.mp4) · [Drained on Fuji](https://testnet.snowtrace.io/tx/0x031f17fa782dde78f59fecb6bdd3d16a67957e3ac12cf5cec48f83630e9132e2) · [Blocked on Fuji](https://testnet.snowtrace.io/tx/0xb15088110caa0aac17c5444b70c7ebb911bec1e1b9624e514c4edaf26bdd8487)
 
@@ -17,6 +19,8 @@ Built at the Grok Build Hackathon Vienna on 18 December 2026.
 5. **Live attack.** Two identical banks on Avalanche Fuji get the same attack. The one without rules is drained, the protected one blocks it.
 
 The AI never grades itself. Foundry decides.
+
+![Four steps: read, prove the bug, pick a rule, attack both banks. Below, how the firewall stops a reentrancy attack.](docs/how-it-works.png)
 
 | Rule | What it stops |
 | --- | --- |
@@ -67,6 +71,8 @@ pnpm --filter @firewall/web dev
 Open http://localhost:5173. "Test your own contract" works with the API key alone. The Fuji attack also needs a funded test wallet, see [contracts/DEPLOY.md](contracts/DEPLOY.md). Use test wallets only.
 
 ## Folders
+
+Packages and contracts still use the first name of the project, "firewall".
 
 | Folder | Content |
 | --- | --- |
