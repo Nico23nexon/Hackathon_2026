@@ -6,3 +6,4 @@
 - 2026-12-18: Created the FIREWALL shared foundation only: folders, packages, foundry.toml, shared schemas, AGENTS.md, Makefile. No proxy, rules, agents, server, or UI.
 - 2026-12-18: First `make check` failed because shared example validation could not resolve `.js` imports under Node strip-types; removed that runner so typecheck is `tsc --noEmit`.
 - 2026-12-18: Re-ran `make check`; forge build, forge test, and typecheck passed.
+- 2026-12-18: Applied pre-merge foundation fixes: rule/run-event/finding schemas, tsx example validation in `make check`, owner notes, and README clone steps. No product features.
