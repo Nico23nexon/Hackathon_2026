@@ -1,0 +1,863 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FIREWALL — Pitch Deck</title>
+  <style>
+    @font-face {
+      font-family: "Onest";
+      font-style: normal;
+      font-weight: 400;
+      font-display: swap;
+      src: url("./fonts/onest-latin-400-normal.woff2") format("woff2");
+    }
+
+    :root {
+      --bg: #0D0D0F;
+      --card: #1A1A1B;
+      --border: rgba(255, 255, 255, 0.1);
+      --text: #EDEDED;
+      --muted: #8E8E8E;
+      --drained: #EB4D3D;
+      --blocked: #70E085;
+      --hairline: rgba(255, 255, 255, 0.08);
+      --slide-w: 1920;
+      --slide-h: 1080;
+    }
+
+    *,
+    *::before,
+    *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html,
+    body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #000;
+      color: var(--text);
+      font-family: "Onest", system-ui, sans-serif;
+      font-weight: 400;
+      letter-spacing: -0.02em;
+      -webkit-font-smoothing: antialiased;
+      cursor: default;
+      user-select: none;
+    }
+
+    .viewport {
+      position: fixed;
+      inset: 0;
+      background: #000;
+      overflow: hidden;
+    }
+
+    .stage {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: calc(var(--slide-w) * 1px);
+      height: calc(var(--slide-h) * 1px);
+      background: var(--bg);
+      overflow: hidden;
+      transform-origin: top left;
+    }
+
+    .grain {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      z-index: 50;
+      opacity: 0.045;
+      background-image: url("./assets/grain.svg");
+      background-size: 180px 180px;
+      mix-blend-mode: soft-light;
+    }
+
+    .slides {
+      position: absolute;
+      inset: 0;
+    }
+
+    .slide {
+      position: absolute;
+      inset: 0;
+      padding: 88px 120px 96px;
+      display: flex;
+      flex-direction: column;
+      opacity: 0;
+      filter: blur(14px);
+      pointer-events: none;
+      transition: opacity 400ms ease, filter 400ms ease;
+      z-index: 1;
+    }
+
+    .slide.is-active {
+      opacity: 1;
+      filter: blur(0);
+      pointer-events: auto;
+      z-index: 2;
+    }
+
+    .slide.is-center {
+      align-items: center;
+      text-align: center;
+    }
+
+    .slide.is-left {
+      align-items: flex-start;
+      text-align: left;
+      justify-content: center;
+    }
+
+    .label {
+      font-family: ui-monospace, "SF Mono", "Cascadia Mono", "Segoe UI Mono", Menlo, Consolas, monospace;
+      font-size: 24px;
+      line-height: 1;
+      letter-spacing: 0.22em;
+      text-transform: uppercase;
+      color: var(--muted);
+      margin-bottom: 36px;
+    }
+
+    .headline {
+      font-size: 72px;
+      line-height: 1.08;
+      letter-spacing: -0.03em;
+      max-width: 16ch;
+      font-weight: 400;
+    }
+
+    .slide.is-center .headline {
+      max-width: 18ch;
+    }
+
+    .headline .hi {
+      color: var(--text);
+    }
+
+    .headline .lo {
+      color: var(--muted);
+    }
+
+    .source {
+      margin-top: 48px;
+      font-family: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
+      font-size: 24px;
+      color: var(--muted);
+      letter-spacing: 0.01em;
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      height: 56px;
+      padding: 0 28px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: transparent;
+      color: var(--text);
+      font-family: "Onest", system-ui, sans-serif;
+      font-size: 24px;
+      letter-spacing: -0.01em;
+      text-decoration: none;
+      cursor: pointer;
+      transition: background 160ms ease, border-color 160ms ease;
+    }
+
+    .pill:hover {
+      background: rgba(255, 255, 255, 0.04);
+      border-color: rgba(255, 255, 255, 0.18);
+    }
+
+    .tag {
+      display: inline-flex;
+      align-items: center;
+      height: 40px;
+      padding: 0 18px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+      font-size: 24px;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+
+    .tag.drained {
+      color: var(--drained);
+      border-color: rgba(235, 77, 61, 0.35);
+    }
+
+    .tag.blocked {
+      color: var(--blocked);
+      border-color: rgba(112, 224, 133, 0.35);
+    }
+
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+    }
+
+    .slide-num {
+      position: absolute;
+      right: 48px;
+      bottom: 36px;
+      z-index: 40;
+      font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+      font-size: 24px;
+      color: var(--muted);
+      letter-spacing: 0.06em;
+    }
+
+    /* —— Slide 1 —— */
+    .s1-body {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 40px;
+      margin-top: auto;
+      margin-bottom: auto;
+    }
+
+    .vault {
+      width: 400px;
+      height: 280px;
+      display: grid;
+      place-items: center;
+      background: #000;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      overflow: hidden;
+    }
+
+    .vault pre {
+      margin: 0;
+      font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+      font-size: 15px;
+      line-height: 1.15;
+      color: #9A9A9A;
+      white-space: pre;
+      transform-origin: center;
+      animation: vault-breathe 8s ease-in-out infinite;
+    }
+
+    @keyframes vault-breathe {
+      0%, 100% { transform: translateY(0); opacity: 0.82; }
+      50% { transform: translateY(-4px); opacity: 1; }
+    }
+
+    .outcome-row {
+      display: flex;
+      gap: 16px;
+      margin-top: 8px;
+    }
+
+    /* —— Slide 3 —— */
+    .s3-body {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 40px;
+      flex: 1;
+      width: 100%;
+    }
+
+    .s3-body.has-qr .s3-copy {
+      font-size: 40px;
+      color: var(--text);
+      letter-spacing: -0.02em;
+    }
+
+    .s3-body.no-qr {
+      gap: 0;
+    }
+
+    .qr-wrap {
+      width: 360px;
+      height: 360px;
+      padding: 24px;
+      background: #fff;
+      border-radius: 12px;
+      display: grid;
+      place-items: center;
+    }
+
+    .qr-wrap[hidden],
+    .s3-copy[hidden] {
+      display: none !important;
+    }
+
+    .qr-wrap img,
+    .qr-wrap canvas,
+    .qr-wrap table {
+      width: 100% !important;
+      height: 100% !important;
+    }
+
+    .s3-actions {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 28px;
+    }
+
+    /* —— Slide 4 —— */
+    .s4-stack {
+      width: min(920px, 100%);
+      margin-top: 48px;
+    }
+
+    .flow-card {
+      width: 100%;
+      overflow: hidden;
+    }
+
+    .flow-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 32px;
+      padding: 22px 36px;
+      border-bottom: 1px solid var(--hairline);
+      min-height: 76px;
+    }
+
+    .flow-row:last-child {
+      border-bottom: none;
+    }
+
+    .flow-left {
+      display: flex;
+      align-items: center;
+      gap: 20px;
+      font-size: 28px;
+      color: var(--text);
+      letter-spacing: -0.02em;
+    }
+
+    .icon-box {
+      width: 44px;
+      height: 44px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+      color: var(--muted);
+    }
+
+    .icon-box svg {
+      width: 22px;
+      height: 22px;
+      stroke: currentColor;
+      fill: none;
+      stroke-width: 1.5;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+    .flow-val {
+      font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+      font-size: 24px;
+      color: var(--muted);
+      letter-spacing: 0.08em;
+    }
+
+    /* —— Slide 5 —— */
+    .s5-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 28px;
+      width: min(1100px, 100%);
+      margin-top: 56px;
+    }
+
+    .stat-card {
+      padding: 56px 48px;
+      min-height: 280px;
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-end;
+    }
+
+    .stat-value {
+      font-size: 64px;
+      letter-spacing: -0.03em;
+      color: var(--text);
+      line-height: 1.1;
+    }
+
+    .stat-label {
+      margin-top: 16px;
+      font-size: 28px;
+      color: var(--muted);
+      letter-spacing: -0.01em;
+    }
+
+    /* —— Slide 6 —— */
+    .s6-meta {
+      margin-top: 64px;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+    }
+
+    .brand-line {
+      font-size: 40px;
+      letter-spacing: -0.02em;
+      color: var(--text);
+    }
+
+    .team-line,
+    .repo-line {
+      font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+      font-size: 24px;
+      color: var(--muted);
+      letter-spacing: 0.02em;
+    }
+
+    .repo-line a {
+      color: var(--muted);
+      text-decoration: none;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .repo-line a:hover {
+      color: var(--text);
+    }
+
+    /* —— Overlays —— */
+    .blackout {
+      position: absolute;
+      inset: 0;
+      background: #000;
+      z-index: 80;
+      display: none;
+    }
+
+    .blackout.is-on {
+      display: block;
+    }
+
+    .notes {
+      position: absolute;
+      left: 48px;
+      right: 48px;
+      bottom: 84px;
+      z-index: 70;
+      display: none;
+      padding: 28px 32px;
+      background: rgba(13, 13, 15, 0.92);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      font-size: 24px;
+      line-height: 1.45;
+      color: var(--muted);
+      letter-spacing: -0.01em;
+      text-align: left;
+    }
+
+    .notes.is-on {
+      display: block;
+    }
+
+    .notes strong {
+      font-weight: 400;
+      color: var(--text);
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .slide {
+        transition: none;
+        filter: none;
+      }
+
+      .slide.is-active {
+        filter: none;
+      }
+
+      .vault pre {
+        animation: none;
+      }
+
+      .pill {
+        transition: none;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="viewport">
+    <div class="stage" id="stage">
+      <div class="grain" aria-hidden="true"></div>
+      <div class="slides" id="slides">
+
+        <!-- 1 -->
+        <section class="slide is-center is-active" data-slide="0" aria-label="Slide 1">
+          <div class="label">FIREWALL · VIENNA 2026</div>
+          <div class="s1-body">
+            <h1 class="headline">
+              <span class="hi">Same code. Same attack.</span><br />
+              <span class="lo">One has a firewall.</span>
+            </h1>
+            <div class="vault" aria-hidden="true">
+              <pre id="vault-art"></pre>
+            </div>
+            <div class="outcome-row">
+              <span class="tag drained">DRAINED</span>
+              <span class="tag blocked">BLOCKED</span>
+            </div>
+          </div>
+        </section>
+
+        <!-- 2 -->
+        <section class="slide is-left" data-slide="1" aria-label="Slide 2">
+          <div class="label">PROBLEM · 2026</div>
+          <h1 class="headline">
+            <span class="hi">Every second crypto hack</span><br />
+            <span class="lo">used a bug in the code.</span>
+          </h1>
+          <p class="source">DefiLlama data, Yahoo Finance, Dec 2026</p>
+        </section>
+
+        <!-- 3 -->
+        <section class="slide is-center" data-slide="2" aria-label="Slide 3">
+          <div class="label">LIVE · AVALANCHE FUJI</div>
+          <div class="s3-body" id="live-body">
+            <div class="s3-actions">
+              <div class="qr-wrap" id="qr-wrap" hidden></div>
+              <p class="s3-copy" id="qr-copy" hidden>Join with your phone.</p>
+              <a class="pill" id="demo-btn" href="#" target="_blank" rel="noopener">Open live demo</a>
+            </div>
+          </div>
+        </section>
+
+        <!-- 4 -->
+        <section class="slide is-left" data-slide="3" aria-label="Slide 4">
+          <div class="label">HOW IT WORKS</div>
+          <h1 class="headline">
+            <span class="hi">AI finds the bug.</span><br />
+            <span class="lo">Then proves the fix.</span>
+          </h1>
+          <div class="s4-stack">
+            <div class="card flow-card">
+              <div class="flow-row">
+                <div class="flow-left">
+                  <span class="icon-box" aria-hidden="true">
+                    <svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h10M4 17h14"/></svg>
+                  </span>
+                  Reads contract
+                </div>
+                <span class="flow-val">GROK</span>
+              </div>
+              <div class="flow-row">
+                <div class="flow-left">
+                  <span class="icon-box" aria-hidden="true">
+                    <svg viewBox="0 0 24 24"><path d="M5 19V5h9l5 5v9H5z"/><path d="M14 5v5h5"/></svg>
+                  </span>
+                  Writes test
+                </div>
+                <span class="flow-val">GROK</span>
+              </div>
+              <div class="flow-row">
+                <div class="flow-left">
+                  <span class="icon-box" aria-hidden="true">
+                    <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="M16 16l4 4"/></svg>
+                  </span>
+                  Finds bug
+                </div>
+                <span class="flow-val">FOUNDRY</span>
+              </div>
+              <div class="flow-row">
+                <div class="flow-left">
+                  <span class="icon-box" aria-hidden="true">
+                    <svg viewBox="0 0 24 24"><path d="M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7l8-4z"/></svg>
+                  </span>
+                  Picks rule
+                </div>
+                <span class="flow-val">GROK</span>
+              </div>
+              <div class="flow-row">
+                <div class="flow-left">
+                  <span class="icon-box" aria-hidden="true">
+                    <svg viewBox="0 0 24 24"><path d="M5 12l4 4L19 6"/></svg>
+                  </span>
+                  Proves it
+                </div>
+                <span class="flow-val">FOUNDRY</span>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 5 -->
+        <section class="slide is-left" data-slide="4" aria-label="Slide 5">
+          <div class="label">RESULTS · OUR OWN 10 TEST CONTRACTS</div>
+          <div class="s5-grid">
+            <div class="card stat-card">
+              <div class="stat-value" id="stat-bugs">7 / 7</div>
+              <div class="stat-label">bugs found</div>
+            </div>
+            <div class="card stat-card">
+              <div class="stat-value" id="stat-false">0 / 3</div>
+              <div class="stat-label">false alarms</div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 6 -->
+        <section class="slide is-left" data-slide="5" aria-label="Slide 6">
+          <div class="label">NEXT</div>
+          <h1 class="headline">
+            <span class="hi">For teams that ship</span><br />
+            <span class="lo">without an audit.</span>
+          </h1>
+          <div class="s6-meta">
+            <div class="brand-line">FIREWALL</div>
+            <div class="team-line" id="team-line">TODO · TODO · TODO · TODO</div>
+            <div class="repo-line" id="repo-line"><a href="#">TODO</a></div>
+          </div>
+        </section>
+      </div>
+
+      <div class="slide-num" id="slide-num">01 / 06</div>
+      <div class="notes" id="notes" aria-live="polite"></div>
+      <div class="blackout" id="blackout" aria-hidden="true"></div>
+    </div>
+  </div>
+
+  <script src="./js/qrcode.min.js"></script>
+  <script>
+    /* —— Editable constants —— */
+    const QR_URL = "";
+    const LIVE_DEMO_URL = "TODO";
+    const BUGS_FOUND = "7 / 7";
+    const FALSE_ALARMS = "0 / 3";
+    const TEAM_NAMES = ["TODO", "TODO", "TODO", "TODO"];
+    const REPO_URL = "TODO";
+
+    const NOTES = [
+      "Same contract. Same attack path. One run is drained, the other is blocked by the firewall.",
+      "About every second crypto hack started from a bug in the code. That is the problem we guard against.",
+      "Open the live demo on Fuji from your phone. Scan the QR when it is set, or use the button.",
+      "Grok finds the property and picks the rule. Foundry proves the bug and that normal use still works.",
+      "These numbers are from our own ten test contracts only. Seven bugs found, zero false alarms on the safe ones.",
+      "We are building for teams that ship without a full audit. Names and the public repo link are next."
+    ];
+
+    const VAULT_FRAMES = [
+`╔══════════════════════╗
+║                      ║
+║   ┌──────────────┐   ║
+║   │   ·······    │   ║
+║   │  ·  ○○○  ·   │   ║
+║   │  ·   │   ·   │   ║
+║   │  ·   ●   ·   │   ║
+║   │   ·······    │   ║
+║   └──────────────┘   ║
+║                      ║
+╚══════════════════════╝`,
+`╔══════════════════════╗
+║                      ║
+║   ┌──────────────┐   ║
+║   │   ·······    │   ║
+║   │  ·  ○○○  ·   │   ║
+║   │  ·   │   ·   │   ║
+║   │  ·  (●)  ·   │   ║
+║   │   ·······    │   ║
+║   └──────────────┘   ║
+║                      ║
+╚══════════════════════╝`,
+`╔══════════════════════╗
+║                      ║
+║   ┌──────────── ┐    ║
+║   │   ·······  /     ║
+║   │  ·  ○○○  ·/      ║
+║   │  ·   │   /       ║
+║   │  ·   ●  /        ║
+║   │   ·····/         ║
+║   └───────/          ║
+║                      ║
+╚══════════════════════╝`,
+`╔══════════════════════╗
+║                      ║
+║   ┌──────────────┐   ║
+║   │   ·······    │   ║
+║   │  ·  ○○○  ·   │   ║
+║   │  ·   │   ·   │   ║
+║   │  ·   ●   ·   │   ║
+║   │   ·······    │   ║
+║   └──────────────┘   ║
+║                      ║
+╚══════════════════════╝`
+    ];
+
+    const slides = Array.from(document.querySelectorAll(".slide"));
+    const stage = document.getElementById("stage");
+    const slideNum = document.getElementById("slide-num");
+    const notesEl = document.getElementById("notes");
+    const blackout = document.getElementById("blackout");
+    const vaultArt = document.getElementById("vault-art");
+    const liveBody = document.getElementById("live-body");
+    const qrWrap = document.getElementById("qr-wrap");
+    const qrCopy = document.getElementById("qr-copy");
+    const demoBtn = document.getElementById("demo-btn");
+
+    let index = 0;
+    let notesOn = false;
+    let blackOn = false;
+    let vaultTimer = null;
+    let vaultFrame = 0;
+
+    function pad(n) {
+      return String(n).padStart(2, "0");
+    }
+
+    function fitStage() {
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      const scale = Math.min(vw / 1920, vh / 1080);
+      const x = (vw - 1920 * scale) / 2;
+      const y = (vh - 1080 * scale) / 2;
+      stage.style.transform =
+        "translate(" + x + "px, " + y + "px) scale(" + scale + ")";
+    }
+
+    function showSlide(next) {
+      index = (next + slides.length) % slides.length;
+      slides.forEach((slide, i) => {
+        slide.classList.toggle("is-active", i === index);
+      });
+      slideNum.textContent = pad(index + 1) + " / " + pad(slides.length);
+      notesEl.textContent = NOTES[index];
+    }
+
+    function nextSlide() {
+      if (blackOn) return;
+      showSlide(index + 1);
+    }
+
+    function prevSlide() {
+      if (blackOn) return;
+      showSlide(index - 1);
+    }
+
+    function toggleNotes() {
+      notesOn = !notesOn;
+      notesEl.classList.toggle("is-on", notesOn);
+    }
+
+    function toggleBlack() {
+      blackOn = !blackOn;
+      blackout.classList.toggle("is-on", blackOn);
+    }
+
+    async function toggleFullscreen() {
+      if (!document.fullscreenElement) {
+        await document.documentElement.requestFullscreen().catch(() => {});
+      } else {
+        await document.exitFullscreen().catch(() => {});
+      }
+    }
+
+    function setupLive() {
+      const hasQr = typeof QR_URL === "string" && QR_URL.trim().length > 0;
+      liveBody.classList.toggle("has-qr", hasQr);
+      liveBody.classList.toggle("no-qr", !hasQr);
+
+      if (hasQr && typeof qrcode === "function") {
+        qrWrap.hidden = false;
+        qrCopy.hidden = false;
+        qrWrap.innerHTML = "";
+        const qr = qrcode(0, "M");
+        qr.addData(QR_URL.trim());
+        qr.make();
+        qrWrap.innerHTML = qr.createSvgTag(6, 0);
+        const svg = qrWrap.querySelector("svg");
+        if (svg) {
+          svg.removeAttribute("width");
+          svg.removeAttribute("height");
+          svg.style.width = "100%";
+          svg.style.height = "100%";
+        }
+      } else {
+        qrWrap.hidden = true;
+        qrCopy.hidden = true;
+      }
+
+      if (LIVE_DEMO_URL && LIVE_DEMO_URL !== "TODO") {
+        demoBtn.href = LIVE_DEMO_URL;
+      } else {
+        demoBtn.href = "#";
+        demoBtn.addEventListener("click", (e) => {
+          if (demoBtn.getAttribute("href") === "#") e.preventDefault();
+        });
+      }
+    }
+
+    function setupResults() {
+      document.getElementById("stat-bugs").textContent = BUGS_FOUND;
+      document.getElementById("stat-false").textContent = FALSE_ALARMS;
+      document.getElementById("team-line").textContent = TEAM_NAMES.join(" · ");
+      const repo = document.querySelector("#repo-line a");
+      if (REPO_URL && REPO_URL !== "TODO") {
+        repo.href = REPO_URL;
+        repo.textContent = REPO_URL.replace(/^https?:\/\//, "");
+      } else {
+        repo.href = "#";
+        repo.textContent = "TODO";
+      }
+    }
+
+    function startVault() {
+      const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      vaultArt.textContent = VAULT_FRAMES[0];
+      if (reduce) return;
+      vaultTimer = window.setInterval(() => {
+        vaultFrame = (vaultFrame + 1) % VAULT_FRAMES.length;
+        vaultArt.textContent = VAULT_FRAMES[vaultFrame];
+      }, 2200);
+    }
+
+    function onKey(e) {
+      const key = e.key;
+      if (key === "ArrowRight" || key === " " || key === "PageDown") {
+        e.preventDefault();
+        nextSlide();
+      } else if (key === "ArrowLeft" || key === "PageUp") {
+        e.preventDefault();
+        prevSlide();
+      } else if (key === "p" || key === "P") {
+        toggleBlack();
+      } else if (key === "n" || key === "N") {
+        toggleNotes();
+      } else if (key === "f" || key === "F") {
+        toggleFullscreen();
+      } else if (key === "Home") {
+        showSlide(0);
+      } else if (key === "End") {
+        showSlide(slides.length - 1);
+      }
+    }
+
+    setupLive();
+    setupResults();
+    startVault();
+    showSlide(0);
+    fitStage();
+    window.addEventListener("resize", fitStage);
+    window.addEventListener("keydown", onKey);
+    stage.addEventListener("click", (e) => {
+      if (e.target.closest("a, button")) return;
+      nextSlide();
+    });
+  </script>
+</body>
+</html>
