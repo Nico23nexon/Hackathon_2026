@@ -1,4 +1,12 @@
-export { writeProperties, pickRules, declaredContracts, testSourceProblems, AgentOutputError } from "./agents.js";
+export {
+  writeProperties,
+  pickRules,
+  declaredContracts,
+  testSourceProblems,
+  findingSetProblems,
+  sourceSendsAvax,
+  AgentOutputError,
+} from "./agents.js";
 export { GrokError } from "./grok.js";
 export {
   TARGET_PATH,

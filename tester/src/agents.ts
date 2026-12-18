@@ -41,6 +41,72 @@ function stripComments(source: string): string {
   return source.replace(/\/\*[\s\S]*?\*\//g, " ").replace(/\/\/[^\n]*/g, " ");
 }
 
+/** True when the contract source sends native AVAX (.call{value, .transfer, or .send). */
+export function sourceSendsAvax(source: string): boolean {
+  const code = stripComments(source);
+  return /\.call\s*\{[^}]*\bvalue\s*:/.test(code) || /\.transfer\s*\(/.test(code) || /\.send\s*\(/.test(code);
+}
+
+function callsDeployReentrantCaller(testSource: string): boolean {
+  return /\bdeployReentrantCaller\s*\(/.test(stripComments(testSource));
+}
+
+/** Reentrancy safety tests must seed another user's 10 ether and assert both bounds. */
+export function reentrancyTestProblems(testSource: string): string[] {
+  const code = stripComments(testSource);
+  const problems: string[] = [];
+  if (!/\bmakeAddr\s*\(/.test(code)) {
+    problems.push("reentrancy test must fund another user via makeAddr in setUp");
+  }
+  if (!/\b10\s+ether\b/.test(code)) {
+    problems.push("reentrancy test must seed the target with another user's 10 ether deposit in setUp");
+  }
+  if (!/\bassertLe\s*\(/.test(code)) {
+    problems.push("reentrancy test must assertLe that the caller holds no more than it deposited");
+  }
+  if (!/\bassertGe\s*\(/.test(code)) {
+    problems.push("reentrancy test must assertGe that the bank still holds at least the honest 10 ether");
+  }
+  if (/\b(vm\s*\.\s*)?expectRevert\b/.test(code)) {
+    problems.push("reentrancy test must not expectRevert: execute must succeed under NO_REENTRANCY; assert balances after");
+  }
+  return problems;
+}
+
+/**
+ * Cross-finding checks after each property-writer answer.
+ * Rejects answers that omit a ReentrantCaller safety test when the source sends AVAX,
+ * so the retry loop can fix that before Foundry runs.
+ */
+export function findingSetProblems(findings: Finding[], source: string): string[] {
+  const problems: string[] = [];
+  const normals = findings.filter((f) => isNormalFindingId(f.id));
+  const properties = findings.filter((f) => !isNormalFindingId(f.id));
+
+  if (normals.length !== 1) {
+    problems.push(`exactly one finding id must start with "normal-" (found ${normals.length})`);
+  }
+  if (properties.length < 1 || properties.length > 2) {
+    problems.push(`need 1 or 2 safety findings besides normal-* (found ${properties.length})`);
+  }
+  if (sourceSendsAvax(source)) {
+    const reentrantFindings = properties.filter(
+      (f) => typeof f.testSource === "string" && callsDeployReentrantCaller(f.testSource),
+    );
+    if (reentrantFindings.length === 0) {
+      problems.push(
+        "contract sends AVAX (.call{value / .transfer / .send): at least one safety finding must call deployReentrantCaller(...). Seed the target with another user's deposit in setUp so re-entry has funds to take; on a safe contract the test simply holds.",
+      );
+    }
+    for (const finding of reentrantFindings) {
+      for (const p of reentrancyTestProblems(finding.testSource!)) {
+        problems.push(`${finding.id}: ${p}`);
+      }
+    }
+  }
+  return problems;
+}
+
 /** Names of non-abstract contracts declared in a Solidity source. */
 export function declaredContracts(source: string): string[] {
   const code = stripComments(source);
@@ -189,14 +255,7 @@ export async function writeProperties(source: string, feedback?: string): Promis
     });
 
     if (findings.length === 0) problems.push("no findings returned");
-    const normals = findings.filter((f) => isNormalFindingId(f.id));
-    const properties = findings.filter((f) => !isNormalFindingId(f.id));
-    if (normals.length !== 1) {
-      problems.push(`exactly one finding id must start with "normal-" (found ${normals.length})`);
-    }
-    if (properties.length < 1 || properties.length > 2) {
-      problems.push(`need 1 or 2 safety findings besides normal-* (found ${properties.length})`);
-    }
+    problems.push(...findingSetProblems(findings, source));
     if (problems.length > 0) throw new AgentOutputError(problems.join("\n"));
     return findings;
   });

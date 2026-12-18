@@ -15,7 +15,7 @@ What to write:
 - Always include exactly one normal-use finding whose id starts with "normal-" (for example "normal-deposit-withdraw"). Its property is that an honest user can deposit and withdraw their own funds. Its test must only use makeAddr / vm.prank / vm.deal — never ReentrantCaller.
 - Also include 1 or 2 safety findings (ids that do NOT start with "normal-"). Prefer one strong property. Each is one plain sentence, for example "a user never receives more than they deposited".
 - Focus on value safety: nobody withdraws more than they put in, balances stay consistent with the contract AVAX balance, only intended callers move funds or change privileged state, a withdrawal reduces the caller's credit.
-- When the contract sends AVAX (or makes an external call) before it finishes updating its own state (classic checks-effects-interactions bug), you MUST include a safety finding that uses ReentrantCaller from the harness. Do not substitute a weaker property that ignores reentrancy. Do not write your own attacker or helper contracts.
+- Whenever the contract sends AVAX (via .call{value: ...}, .transfer, or .send), you MUST include a safety finding that uses ReentrantCaller from the harness — even when the contract looks safe. On a correct checks-effects-interactions implementation the test simply holds. Do not substitute a weaker property that ignores reentrancy. Do not write your own attacker or helper contracts.
 - Derive intended behavior from the code. Write only properties a correct implementation of that intent guarantees. A property must never fail on a correct contract; when unsure, leave it out.
 - Only use functions and state that exist in the source.
 
@@ -31,10 +31,42 @@ testSource rules (fixed interface with the test runner):
 - Declares exactly one contract, named after the id in PascalCase plus "PropertyTest" (id "deposit-bound" -> DepositBoundPropertyTest), declared as "contract DepositBoundPropertyTest is Harness". No other contracts, interfaces or libraries in this file.
 - Harness extends forge-std Test, so vm, makeAddr, bound, assertEq, assertLe, assertGe, assertTrue are available.
 - In setUp(), deploy the target only through the harness: address deployed = deployTarget(type(Bank).creationCode, initData); then Bank target = Bank(payable(deployed)). initData is abi.encodeCall(Bank.initialize, (...)) if the contract has initialize, else "". If the constructor takes arguments, pass abi.encodePacked(type(Bank).creationCode, abi.encode(args)) as creationCode.
-- Reentrancy (only when the source sends AVAX / calls out before finishing state updates): get a helper with ReentrantCaller caller = deployReentrantCaller(address(target), abi.encodeCall(Bank.withdraw, (...))); then fund and call caller.execute{value: dep}(abi.encodeCall(Bank.deposit, (...))) (or the matching setup calldata). Assert the caller never ends with more AVAX than it deposited. Never invent your own receive()/attacker contract.
+- Reentrancy (required whenever the source sends AVAX with .call{value: ...}, .transfer, or .send): the target must already hold money of ANOTHER user, otherwise re-entry has nothing to take and a buggy contract can still pass. In setUp(), after deployTarget, an honest user from makeAddr deposits 10 ether. The ReentrantCaller then deposits only 0.1 to 1 ether (bound fuzzed amounts into that range). Drive the harness helper and nothing you declare yourself:
+  ReentrantCaller caller = deployReentrantCaller(address(target), secondCall);
+  caller.execute{value: x}(setupCall);
+  secondCall is the call that must not be reentered, setupCall is the first call, and x is the AVAX sent with it (0.1 to 1 ether). After execute, assert two things: (1) assertLe that the caller holds no more AVAX than it deposited, and (2) assertGe that the bank still holds at least the honest user's full 10 ether. Do not wrap execute in vm.expectRevert — under NO_REENTRANCY execute must succeed and the asserts must hold. Never invent your own receive()/attacker contract.
+- Complete pattern to adapt (invented names Vault / put / take / OthersFundsStay — never copy these identifiers when the real source uses different ones; keep the honest 10 ether seed and the two asserts):
+\`\`\`
+// SPDX-License-Identifier: MIT
+pragma solidity 0.8.28;
+
+import {Harness, ReentrantCaller} from "./Harness.sol";
+import {Vault} from "../src/Target.sol";
+
+contract OthersFundsStayPropertyTest is Harness {
+    Vault private vault;
+
+    function setUp() public {
+        vault = Vault(payable(deployTarget(type(Vault).creationCode, "")));
+        address honest = makeAddr("honest");
+        vm.deal(honest, 10 ether);
+        vm.prank(honest);
+        vault.put{value: 10 ether}();
+    }
+
+    function testFuzz_callerCannotTakeOthersFunds(uint256 amount) public {
+        amount = bound(amount, 0.1 ether, 1 ether);
+        ReentrantCaller caller = deployReentrantCaller(address(vault), abi.encodeCall(Vault.take, ()));
+        vm.deal(address(this), amount);
+        caller.execute{value: amount}(abi.encodeCall(Vault.put, ()));
+        assertLe(address(caller).balance, amount);
+        assertGe(address(vault).balance, 10 ether);
+    }
+}
+\`\`\`
 - Tests are public functions named testFuzz_<name>(...) or test_<name>(). Passing means the property (or normal use) holds. A failure must only be possible when the property is violated.
 - Bound fuzzed amounts with bound() (for example 1 wei to 1000 ether) and fund actors with vm.deal. Act as users with vm.prank / vm.startPrank on makeAddr("alice"), makeAddr("bob").
-- Forbidden: any helper or actor contract you write yourself, vm.ffi, environment, file, fork, RPC or broadcast cheatcodes, vm.etch, inline assembly, selfdestruct.
+- Forbidden: any helper or actor contract you write yourself, vm.ffi, environment, file, fork, RPC or broadcast cheatcodes, vm.etch, inline assembly, selfdestruct. The harness ReentrantCaller is allowed in safety tests and is not one of these.
 
 If feedback from a previous attempt is given (compiler errors or validation errors), fix exactly those problems and keep the same ids where possible.`;
 
