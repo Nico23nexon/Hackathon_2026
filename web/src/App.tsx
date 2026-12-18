@@ -1,66 +1,120 @@
-import { useEffect, useRef } from "react";
-import type { RunEvent } from "@firewall/shared";
-import { banksFromEvents, type BankView } from "./banks.js";
+import { useEffect, useRef, useState } from "react";
+import { banksFromEvents, type BankBalances, type BankView } from "./banks.js";
 import { explorerTxUrl, formatAvax, formatTime } from "./format.js";
+import type { DemoRunEvent } from "./run-event.js";
+import { DEMO_STEPS, progressFromEvents, type DemoStepId } from "./steps.js";
+import { useBalances } from "./use-balances.js";
 import { useLiveRun } from "./use-live-run.js";
+import { useStepClock } from "./use-step-clock.js";
 
 export function App() {
-  const { events, running, error, start } = useLiveRun();
-  const banks = banksFromEvents(events);
-  const phase = error ? "error" : running ? "running" : events.length > 0 ? "live" : "waiting";
+  const { balances: loaded, error: balanceError } = useBalances();
+  const [seed, setSeed] = useState<BankBalances>({
+    unprotectedWei: null,
+    protectedWei: null,
+  });
+  const balances: BankBalances = {
+    unprotectedWei: seed.unprotectedWei ?? loaded.unprotectedWei,
+    protectedWei: seed.protectedWei ?? loaded.protectedWei,
+  };
+
+  const { events, running, error: runError, start } = useLiveRun(setSeed);
+  const banks = banksFromEvents(events, balances);
+  const progress = progressFromEvents(events, running);
+  const seconds = useStepClock(progress.active);
+
+  const hasSeedBalances = seed.unprotectedWei !== null && seed.protectedWei !== null;
+  const hasLoadedBalances = loaded.unprotectedWei !== null && loaded.protectedWei !== null;
+  // Soft note while GET /state is missing; balances still come from live events. Cleared once
+  // /state (or a successful start refresh) provides balances — never a large red banner (#20).
+  const stateMissing = Boolean(balanceError) && !hasSeedBalances && !hasLoadedBalances;
 
   return (
     <main className="screen">
       <header className="top">
         <p className="wordmark">FIREWALL</p>
-        <p className={`phase phase-${phase}`}>{phase.toUpperCase()}</p>
+        <button type="button" className="run" onClick={start} disabled={running}>
+          {running ? "Running…" : "Run live demo"}
+        </button>
       </header>
-      {error ? (
+      {runError ? (
         <p className="connection-error" role="alert">
-          {error}
+          {runError}
         </p>
       ) : null}
+      {stateMissing ? (
+        <p className="state-note">
+          Balances will update from the live run until GET /state is available.
+        </p>
+      ) : null}
+      <ProgressLine lit={progress.lit} active={progress.active} seconds={seconds} />
       <div className="columns">
-        <BankPanel
-          title="Unprotected bank"
-          target="unprotected"
-          bank={banks.unprotected}
-          tone="unprotected"
-        />
-        <Feed events={events} playing={running} onStart={start} />
-        <BankPanel
-          title="Bank with firewall"
-          target="protected"
-          bank={banks.protected}
-          tone="protected"
-        />
+        <BankPanel title="Without firewall" bank={banks.unprotected} tone="unprotected" />
+        <Feed events={events} />
+        <BankPanel title="With firewall" bank={banks.protected} tone="protected" />
       </div>
     </main>
   );
 }
 
+function ProgressLine({
+  lit,
+  active,
+  seconds,
+}: {
+  lit: ReadonlySet<DemoStepId>;
+  active: DemoStepId | null;
+  seconds: number;
+}) {
+  return (
+    <ol className="progress" aria-label="Demo progress">
+      {DEMO_STEPS.map((step, index) => {
+        const on = lit.has(step.id);
+        const current = active === step.id;
+        return (
+          <li
+            key={step.id}
+            className={[
+              "progress-step",
+              on ? "progress-on" : "",
+              current ? "progress-active" : "",
+            ]
+              .filter(Boolean)
+              .join(" ")}
+          >
+            {index > 0 ? <span className="progress-sep" aria-hidden="true" /> : null}
+            <span className="progress-label">{step.label}</span>
+            {current ? (
+              <span className="progress-live" aria-live="polite">
+                <span className="progress-pulse" aria-hidden="true" />
+                <span className="progress-seconds">{seconds}s</span>
+              </span>
+            ) : null}
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
 function BankPanel({
   title,
-  target,
   bank,
   tone,
 }: {
   title: string;
-  target: "unprotected" | "protected";
   bank: BankView;
   tone: "unprotected" | "protected";
 }) {
-  const balance = bank.balanceWei === null ? "—" : formatAvax(bank.balanceWei);
+  const balance = bank.balanceWei === null ? "Loading" : formatAvax(bank.balanceWei);
 
   return (
     <section className={`bank bank-${tone}`} aria-label={title}>
       <p className="bank-kicker">{title}</p>
-      <p className="target">target: {target}</p>
       <p className="balance" aria-live="polite">
         {balance}
-        <span className="unit"> AVAX</span>
+        {bank.balanceWei === null ? null : <span className="unit"> AVAX</span>}
       </p>
-      <p className="wei">balanceWei {bank.balanceWei ?? "—"}</p>
       <EndState bank={bank} />
     </section>
   );
@@ -86,7 +140,7 @@ function EndState({ bank }: { bank: BankView }) {
     );
   }
 
-  return null;
+  return <div className="end end-empty" aria-hidden="true" />;
 }
 
 function ExplorerLink({ txHash }: { txHash: string }) {
@@ -97,15 +151,7 @@ function ExplorerLink({ txHash }: { txHash: string }) {
   );
 }
 
-function Feed({
-  events,
-  playing,
-  onStart,
-}: {
-  events: readonly RunEvent[];
-  playing: boolean;
-  onStart: () => void;
-}) {
+function Feed({ events }: { events: readonly DemoRunEvent[] }) {
   const listRef = useRef<HTMLOListElement>(null);
 
   useEffect(() => {
@@ -115,10 +161,7 @@ function Feed({
   }, [events]);
 
   return (
-    <section className="center" aria-label="Run">
-      <button type="button" className="run" onClick={onStart} disabled={playing}>
-        {playing ? "Running…" : "Run test"}
-      </button>
+    <section className="center" aria-label="Live feed">
       <h2 className="feed-title">Live feed</h2>
       <ol className="feed" ref={listRef} aria-live="polite">
         {events.length === 0 ? <li className="feed-empty">Waiting for run events.</li> : null}
@@ -126,7 +169,7 @@ function Feed({
           <li key={`${event.time}-${event.status}-${index}`}>
             <time dateTime={event.time}>{formatTime(event.time)}</time>{" "}
             <span className={`status status-${event.status}`}>{event.status.toUpperCase()}</span>
-            {event.target ? <span className="feed-target"> {event.target}</span> : null}
+            {event.step ? <span className="feed-step"> {event.step}</span> : null}
             <span className="feed-message"> {event.message}</span>
           </li>
         ))}
