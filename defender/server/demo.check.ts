@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { RunEventSchema, type RunEvent } from "@firewall/shared";
 import {
   createPublicClient,
+  createTestClient,
   createWalletClient,
   encodeFunctionData,
   http,
@@ -17,7 +18,13 @@ import {
 import { avalancheFuji } from "viem/chains";
 import { mockPickRules, mockWriteProperties } from "./agents.js";
 import { createApp } from "./app.js";
-import { classifyProtectedOutcome, loadDemoController } from "./demo.js";
+import {
+  classifyProtectedOutcome,
+  loadDemoController,
+  readDemoBalances,
+  type DemoController,
+  type DemoRunResult,
+} from "./demo.js";
 
 const REPO_ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const LOCAL_DEPLOYMENTS_PATH = join(REPO_ROOT, "contracts", "deployments", "anvil-43113.local.json");
@@ -122,6 +129,100 @@ async function readRunEvents(app: ReturnType<typeof createApp>, runId: string): 
     .map((line) => RunEventSchema.parse(JSON.parse(line.slice(5).trim())));
 }
 
+async function runDemo(demo: DemoController): Promise<{ events: RunEvent[]; result: DemoRunResult }> {
+  const events: RunEvent[] = [];
+  const result = await demo.run((ev) => {
+    events.push(RunEventSchema.parse({ runId: "check", time: new Date().toISOString(), ...ev }));
+  });
+  return { events, result };
+}
+
+function lastFor(events: RunEvent[], target: "unprotected" | "protected"): RunEvent {
+  const ev = events.filter((e) => e.target === target).at(-1);
+  assert.ok(ev, `expected a ${target} event`);
+  return ev;
+}
+
+function isRefillEvent(e: RunEvent): boolean {
+  return e.target === "unprotected" && /refill/i.test(e.message);
+}
+
+/** Expects the unprotected and protected banks to each hold exactly 0.05 AVAX. */
+async function checkControllerDirectly(demo: DemoController): Promise<void> {
+  const local = JSON.parse(readFileSync(LOCAL_DEPLOYMENTS_PATH, "utf8")) as {
+    zeroRulesProxy: Address;
+    protectedProxy: Address;
+    protectedActor: Address;
+    abis: { SampleBank: string; FirewallProxy: string };
+  };
+  const fiveCents = parseEther("0.05").toString();
+  const chain = { ...avalancheFuji, id: 43113, rpcUrls: { default: { http: [RPC_URL] } } };
+  const publicClient = createPublicClient({ chain, transport: http(RPC_URL) });
+  const adminWallet = createWalletClient({ account: DEPLOYER, chain, transport: http(RPC_URL) });
+  const testClient = createTestClient({ chain, mode: "anvil", transport: http(RPC_URL) });
+
+  const readOnly = await readDemoBalances({ deploymentsPath: LOCAL_DEPLOYMENTS_PATH, rpcUrl: RPC_URL });
+  assert.ok(readOnly !== null);
+  assert.equal(readOnly.unprotected.address.toLowerCase(), local.zeroRulesProxy.toLowerCase());
+  assert.equal(readOnly.unprotected.balanceWei, fiveCents);
+  assert.equal(readOnly.protected.balanceWei, fiveCents);
+  assert.deepEqual(await demo.readBalances(), readOnly);
+  console.log("ok readDemoBalances / readBalances read both banks (no wallet key needed)");
+
+  const run1 = await runDemo(demo);
+  assert.ok(!run1.events.some(isRefillEvent), "bank at 0.05 AVAX must not be refilled");
+  assert.deepEqual(run1.result, {
+    refilled: false,
+    unprotected: "drained",
+    protected: "blocked",
+    ruleType: "NO_REENTRANCY",
+  });
+  assert.equal((await demo.readBalances()).unprotected.balanceWei, "0", "run must not reset afterwards");
+  console.log("ok controller run DRAINED + BLOCKED and left the bank empty (no reset after a run)");
+
+  const run2 = await runDemo(demo);
+  assert.equal(run2.result.refilled, true);
+  const refill2 = run2.events.filter(isRefillEvent);
+  assert.equal(refill2.length, 2, "expected a refill-start and a refill-done event");
+  assert.ok(refill2[1]!.txHash);
+  assert.equal(lastFor(run2.events, "unprotected").status, "drained");
+  console.log("ok controller run refilled the empty bank first, then DRAINED it");
+
+  const judgeDeposit = await adminWallet.writeContract({
+    address: local.zeroRulesProxy,
+    abi: readArtifact(local.abis.SampleBank).abi,
+    functionName: "deposit",
+    value: parseEther("0.023"),
+  });
+  await publicClient.waitForTransactionReceipt({ hash: judgeDeposit });
+  const run3 = await runDemo(demo);
+  assert.equal(run3.events.filter(isRefillEvent)[1]!.balanceWei, fiveCents);
+  assert.equal(lastFor(run3.events, "unprotected").status, "drained");
+  console.log("ok controller topped up a 0.023 AVAX bank to exactly 0.05 AVAX");
+
+  const disableHash = await adminWallet.writeContract({
+    address: local.protectedProxy,
+    abi: readArtifact(local.abis.FirewallProxy).abi,
+    functionName: "firewallSetRuleEnabled",
+    args: [0, false],
+  });
+  await publicClient.waitForTransactionReceipt({ hash: disableHash });
+  const run4 = await runDemo(demo);
+  const prot4 = lastFor(run4.events, "protected");
+  assert.equal(prot4.status, "failed");
+  assert.equal(prot4.ruleType, undefined);
+  assert.match(prot4.message, /NOT blocked/);
+  console.log("ok controller reports failed (not blocked) when the firewall rule is off");
+
+  await testClient.setCode({ address: local.protectedActor, bytecode: "0x60006000fd" });
+  const run5 = await runDemo(demo);
+  const prot5 = lastFor(run5.events, "protected");
+  assert.equal(prot5.status, "failed");
+  assert.ok(prot5.txHash, "reverted attack must still be mined");
+  assert.match(prot5.message, /not with FirewallBlocked/);
+  console.log("ok controller reports failed when the tx reverts without FirewallBlocked");
+}
+
 async function main(): Promise<void> {
   // Unit checks for strict BLOCKED classification
   assert.equal(classifyProtectedOutcome(true, "NO_REENTRANCY"), "blocked");
@@ -222,6 +323,8 @@ async function main(): Promise<void> {
     assert.ok(resetBody.txHash.startsWith("0x"));
     assert.equal(resetBody.balanceWei, parseEther("0.05").toString());
     console.log("ok POST /demo/reset restored unprotected balance to 0.05 AVAX");
+
+    await checkControllerDirectly(demo);
   } finally {
     anvil.kill("SIGKILL");
   }
