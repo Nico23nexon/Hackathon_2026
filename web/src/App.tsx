@@ -22,7 +22,12 @@ export function App() {
   const banks = banksFromEvents(events, balances);
   const progress = progressFromEvents(events, running);
   const seconds = useStepClock(progress.active);
-  const error = runError ?? balanceError;
+
+  const hasSeedBalances = seed.unprotectedWei !== null && seed.protectedWei !== null;
+  const hasLoadedBalances = loaded.unprotectedWei !== null && loaded.protectedWei !== null;
+  // Soft note while GET /state is missing; balances still come from live events. Cleared once
+  // /state (or a successful start refresh) provides balances — never a large red banner (#20).
+  const stateMissing = Boolean(balanceError) && !hasSeedBalances && !hasLoadedBalances;
 
   return (
     <main className="screen">
@@ -32,9 +37,14 @@ export function App() {
           {running ? "Running…" : "Run live demo"}
         </button>
       </header>
-      {error ? (
+      {runError ? (
         <p className="connection-error" role="alert">
-          {error}
+          {runError}
+        </p>
+      ) : null}
+      {stateMissing ? (
+        <p className="state-note">
+          Balances will update from the live run until GET /state is available.
         </p>
       ) : null}
       <ProgressLine lit={progress.lit} active={progress.active} seconds={seconds} />

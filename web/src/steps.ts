@@ -5,6 +5,7 @@ export const DEMO_STEPS = [
   { id: "find_bug", label: "Finds bug" },
   { id: "pick_rule", label: "Picks rule" },
   { id: "prove", label: "Proves it" },
+  { id: "live_attack", label: "Live attack" },
 ] as const;
 
 export type DemoStepId = (typeof DEMO_STEPS)[number]["id"];
