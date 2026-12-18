@@ -2,19 +2,24 @@ import { useEffect, useRef } from "react";
 import type { RunEvent } from "@firewall/shared";
 import { banksFromEvents, type BankView } from "./banks.js";
 import { explorerTxUrl, formatAvax, formatTime } from "./format.js";
-import { MOCK_LABEL } from "./mock-events.js";
-import { useMockRun } from "./use-mock-run.js";
+import { useLiveRun } from "./use-live-run.js";
 
 export function App() {
-  const { events, playing, start } = useMockRun();
+  const { events, running, error, start } = useLiveRun();
   const banks = banksFromEvents(events);
+  const phase = error ? "error" : running ? "running" : events.length > 0 ? "live" : "waiting";
 
   return (
     <main className="screen">
       <header className="top">
         <p className="wordmark">FIREWALL</p>
-        <p className="mock-flag">{MOCK_LABEL}</p>
+        <p className={`phase phase-${phase}`}>{phase.toUpperCase()}</p>
       </header>
+      {error ? (
+        <p className="connection-error" role="alert">
+          {error}
+        </p>
+      ) : null}
       <div className="columns">
         <BankPanel
           title="Unprotected bank"
@@ -22,7 +27,7 @@ export function App() {
           bank={banks.unprotected}
           tone="unprotected"
         />
-        <Feed events={events} playing={playing} onStart={start} />
+        <Feed events={events} playing={running} onStart={start} />
         <BankPanel
           title="Bank with firewall"
           target="protected"
@@ -66,7 +71,7 @@ function EndState({ bank }: { bank: BankView }) {
     return (
       <div className="end">
         <p className="end-name end-blocked">BLOCKED</p>
-        <p className="rule">{bank.ruleType ?? "rule pending"}</p>
+        {bank.ruleType ? <p className="rule">{bank.ruleType}</p> : null}
         {bank.txHash ? <ExplorerLink txHash={bank.txHash} /> : null}
       </div>
     );
@@ -116,6 +121,7 @@ function Feed({
       </button>
       <h2 className="feed-title">Live feed</h2>
       <ol className="feed" ref={listRef} aria-live="polite">
+        {events.length === 0 ? <li className="feed-empty">Waiting for run events.</li> : null}
         {events.map((event, index) => (
           <li key={`${event.time}-${event.status}-${index}`}>
             <time dateTime={event.time}>{formatTime(event.time)}</time>{" "}
