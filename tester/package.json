@@ -3,12 +3,16 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "validate-examples": "tsx src/validate-examples.ts"
   },
   "dependencies": {
-    "@firewall/shared": "workspace:*"
+    "@firewall/shared": "workspace:*",
+    "viem": "^2.21.55"
   },
   "devDependencies": {
     "@types/node": "^22.10.2",
