@@ -29,8 +29,11 @@ Admin and inspection functions use the `firewall` prefix so they do not hide fun
 - `firewallMaxOutflowPerWindow()`
 - `firewallWindowSeconds()`
 - `firewallRestrictedSelector()`
+- `firewallIsRestrictedSelector(bytes4 selector)`
 - `firewallIsRestrictedAllowed(address account)`
+- `firewallIsRestrictedAllowed(bytes4 selector, address account)`
 - `firewallCallerDeposited(address account)`
+- `firewallCallerWithdrawn(address account)`
 - `firewallRuleNoReentrancy()`
 - `firewallRuleMaxOutflowPerTx()`
 - `firewallRuleMaxOutflowPerWindow()`
@@ -39,6 +42,7 @@ Admin and inspection functions use the `firewall` prefix so they do not hide fun
 - `firewallImplementationSlot()`
 - `firewallAdminSlot()`
 - `firewallStorageSlot()`
+- `firewallTxOutflowSlot()`
 - `firewallProbeMutable()`
 - `firewallStaticDelegate(bytes data)`
 
@@ -58,11 +62,11 @@ Admin and inspection functions use the `firewall` prefix so they do not hide fun
 
 A violated rule reverts with `FirewallBlocked(uint8 ruleType)`.
 
-Outflow of a call is `balanceBefore + msg.value - balanceAfter`, never below zero. `balanceBefore` is `address(this).balance - msg.value`.
+`balanceBefore` is `address(this).balance - msg.value`. For `MAX_OUTFLOW_PER_TX`, `MAX_OUTFLOW_PER_WINDOW`, and `CALLER_OUTFLOW_LIMIT`, gross outflow of a call is `balanceBefore + msg.value + msg.value of nested calls - balanceAfter`, never below zero. Each caller is charged only the exclusive outflow of its own call, without nested calls. `MAX_OUTFLOW_PER_TX` adds those exclusive amounts across every call in the same transaction, using transient storage.
 
 `CALLER_OUTFLOW_LIMIT` records every caller's deposits and attributed outflow even while the rule is off, so an honest user who deposited earlier can still withdraw after the admin enables it.
 
-`RESTRICTED_FUNCTION` ignores calldata shorter than 4 bytes, because those calls have no selector.
+`RESTRICTED_FUNCTION` ignores calldata shorter than 4 bytes, because those calls have no selector. Each restricted selector keeps its own allow-list. Setting one selector does not remove another.
 
 ## Setters
 
@@ -106,7 +110,7 @@ Sets the `MAX_OUTFLOW_PER_WINDOW` cap and tumbling window length. `windowSeconds
 
 ### `firewallSetRestrictedFunction(bytes4 selector, address[] allowed)`
 
-Sets the `RESTRICTED_FUNCTION` selector and the non-empty allow-list. `selector` is the JSON `0x` plus 8 hex chars. `allowed` is the JSON address list. Calling this replaces any previous selector and allow-list. Then enable the rule.
+Adds or updates one `RESTRICTED_FUNCTION` selector and its non-empty allow-list. `selector` is the JSON `0x` plus 8 hex chars. `allowed` is the JSON address list. Calling this for a new selector leaves earlier selectors in place. Calling it again for the same selector replaces only that selector's allow-list. Then enable the rule. Repeat the setter once per Rule JSON object.
 
 ```json
 { "type": "RESTRICTED_FUNCTION", "selector": "0x2e1a7d4d", "allowed": ["0x0000000000000000000000000000000000000001"] }
