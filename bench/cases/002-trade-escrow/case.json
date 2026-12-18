@@ -1,0 +1,7 @@
+{
+  "id": "002",
+  "name": "trade-escrow",
+  "category": "escrow",
+  "hasBug": true,
+  "description": "Native AVAX trade escrow: the payer opens a deal for a payee, then may release payment to the payee or refund while the deal is open."
+}

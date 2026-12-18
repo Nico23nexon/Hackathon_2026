@@ -1,0 +1,7 @@
+{
+  "id": "001",
+  "name": "pool-bank",
+  "category": "bank",
+  "hasBug": true,
+  "description": "Native AVAX pool bank: deposit credits the caller, withdrawAll pays the caller's credited balance."
+}

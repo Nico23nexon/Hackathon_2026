@@ -1,0 +1,7 @@
+{
+  "id": "003",
+  "name": "timed-lock",
+  "category": "lock",
+  "hasBug": false,
+  "description": "Native AVAX timed lock: deposits stay locked until unlockTime, then each caller may withdraw only their own credited balance."
+}
