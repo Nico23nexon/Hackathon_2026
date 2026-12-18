@@ -248,6 +248,14 @@ async function main(): Promise<void> {
 
     const app = createApp(mockWriteProperties, mockPickRules, { demo });
 
+    const stateRes = await app.request("/state");
+    assert.equal(stateRes.status, 200);
+    assert.deepEqual(await stateRes.json(), {
+      unprotectedWei: parseEther("0.05").toString(),
+      protectedWei: parseEther("0.05").toString(),
+    });
+    console.log("ok GET /state read live Anvil balances (0.05 / 0.05 AVAX)");
+
     // Concurrent POST /runs {} -> first gets 202, second gets 409
     const [res1, res2] = await Promise.all([
       app.request("/runs", {

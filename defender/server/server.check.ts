@@ -71,6 +71,74 @@ async function main(): Promise<void> {
   } finally {
     if (prevMockFlag !== undefined) process.env.DEFENDER_MOCK_AGENTS = prevMockFlag;
   }
+
+  // GET /state & GET /balances (200 when configured, 503 when null)
+  const stateApp = createApp(mockWriteProperties, mockPickRules, {
+    readBalances: async () => ({
+      local: true,
+      chainId: 43113,
+      unprotected: { address: "0x0000000000000000000000000000000000000001", balanceWei: "50000000000000000" },
+      protected: { address: "0x0000000000000000000000000000000000000002", balanceWei: "50000000000000000" },
+    }),
+  });
+  for (const path of ["/state", "/balances"]) {
+    const res = await stateApp.request(path);
+    assert.equal(res.status, 200);
+    assert.deepEqual(await res.json(), {
+      unprotectedWei: "50000000000000000",
+      protectedWei: "50000000000000000",
+    });
+  }
+  const noStateApp = createApp(mockWriteProperties, mockPickRules, {
+    readBalances: async () => null,
+  });
+  assert.equal((await noStateApp.request("/state")).status, 503);
+  console.log("ok GET /state and GET /balances return {unprotectedWei, protectedWei} (503 when unconfigured)");
+
+  // AI timeout still runs the live demo and reports timeout honestly
+  let demoRanOnTimeout = false;
+  const fakeDemo = {
+    local: true,
+    rpcUrl: "http://127.0.0.1:8547",
+    async run(onEvent: (ev: { agent: "defender"; status: "drained" | "blocked"; target: "unprotected" | "protected"; step: "live_attack"; message: string; balanceWei: string; ruleType?: "NO_REENTRANCY" }) => void) {
+      demoRanOnTimeout = true;
+      onEvent({ agent: "defender", status: "drained", target: "unprotected", step: "live_attack", balanceWei: "0", message: "drained" });
+      onEvent({ agent: "defender", status: "blocked", target: "protected", step: "live_attack", balanceWei: "50000000000000000", ruleType: "NO_REENTRANCY", message: "blocked" });
+      return { refilled: false, unprotected: "drained" as const, protected: "blocked" as const, ruleType: "NO_REENTRANCY" as const };
+    },
+    async reset() {
+      return { txHash: ("0x" + "1".repeat(64)) as `0x${string}`, balanceWei: "50000000000000000" };
+    },
+    async readBalances() {
+      return {
+        local: true,
+        chainId: 43113,
+        unprotected: { address: "0x0000000000000000000000000000000000000001" as const, balanceWei: "50000000000000000" },
+        protected: { address: "0x0000000000000000000000000000000000000002" as const, balanceWei: "50000000000000000" },
+      };
+    },
+  };
+  const timeoutApp = createApp(
+    () => new Promise(() => {}),
+    mockPickRules,
+    { demo: fakeDemo, aiTimeoutMs: 50 },
+  );
+  const startT = await timeoutApp.request("/runs", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: "{}",
+  });
+  assert.equal(startT.status, 202);
+  const { runId: timeoutRunId } = (await startT.json()) as { runId: string };
+  const rawTimeoutSse = await (await timeoutApp.request(`/runs/${timeoutRunId}/events`)).text();
+  const timeoutEvents = rawTimeoutSse
+    .split(/\r?\n/)
+    .filter((l) => l.startsWith("data:"))
+    .map((l) => RunEventSchema.parse(JSON.parse(l.slice(5).trim())));
+  assert.equal(demoRanOnTimeout, true);
+  assert.ok(timeoutEvents.some((e) => e.message.includes("did not finish within")));
+  assert.ok(timeoutEvents.some((e) => e.step === "live_attack" && e.status === "blocked"));
+  console.log("ok AI timeout reported honestly and still ran live demo");
 }
 
 main().catch((err) => {

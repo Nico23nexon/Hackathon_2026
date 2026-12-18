@@ -356,11 +356,12 @@ export function loadDemoController(overrides?: DemoOverrides): DemoController | 
     rpcUrl,
 
     async run(onEvent: (event: ProofEvent) => void): Promise<DemoRunResult> {
+      const emit = (event: ProofEvent): void => onEvent({ step: "live_attack", ...event });
       let unprotBefore = await publicClient.getBalance({ address: deployment.zeroRulesProxy });
       let refilled = false;
 
       if (unprotBefore < RESET_VALUE) {
-        onEvent({
+        emit({
           agent: "defender",
           target: "unprotected",
           status: "running",
@@ -370,7 +371,7 @@ export function loadDemoController(overrides?: DemoOverrides): DemoController | 
         const refill = await depositIntoUnprotected(RESET_VALUE - unprotBefore);
         unprotBefore = refill.balance;
         refilled = true;
-        onEvent({
+        emit({
           agent: "defender",
           target: "unprotected",
           status: "running",
@@ -380,8 +381,8 @@ export function loadDemoController(overrides?: DemoOverrides): DemoController | 
         });
       }
 
-      const unprotected = await attackUnprotected(unprotBefore, onEvent);
-      const prot = await attackProtected(onEvent);
+      const unprotected = await attackUnprotected(unprotBefore, emit);
+      const prot = await attackProtected(emit);
 
       return {
         refilled,
