@@ -7,6 +7,7 @@ export {
   MaxOutflowPerWindowRuleSchema,
   CallerOutflowLimitRuleSchema,
   RestrictedFunctionRuleSchema,
+  RULE_TYPES,
   type Rule,
   type RuleType,
 } from "./rule.js";

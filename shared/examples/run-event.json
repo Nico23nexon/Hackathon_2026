@@ -3,5 +3,8 @@
   "time": "2026-12-18T11:45:00.000Z",
   "agent": "system",
   "status": "idle",
-  "message": "MOCK: foundation schema example. No run has started."
+  "message": "MOCK: foundation schema example. No run has started.",
+  "txHash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+  "ruleType": "NO_REENTRANCY",
+  "balanceWei": "0"
 }
