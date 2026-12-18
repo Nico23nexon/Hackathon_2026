@@ -4,7 +4,7 @@ import { homedir, tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Finding } from "@firewall/shared";
-import { HARNESS_PATH, TARGET_PATH, testContractName, testPath } from "../src/sandbox-layout.js";
+import { FINDING_ID_PATTERN, HARNESS_PATH, TARGET_PATH, testContractName, testPath } from "../src/sandbox-layout.js";
 
 // Local Foundry sandbox for the tester evaluation only (owner D runs the product sandbox).
 // Same limits as AGENTS.md: ffi off, no fs_permissions, no RPC, offline solc, no secrets in env, 60 s timeout.
@@ -47,13 +47,23 @@ export function prepareSandbox(source: string, findings: Finding[]): string {
   mkdirSync(join(dir, "src"));
   mkdirSync(join(dir, "test"));
   mkdirSync(join(dir, "lib"));
+  mkdirSync(join(dir, ".local", "share"), { recursive: true });
+  try {
+    symlinkSync(join(homedir(), ".local", "share", "svm"), join(dir, ".local", "share", "svm"), "junction");
+  } catch {
+    // Offline compile fails clearly if svm is missing.
+  }
   symlinkSync(FORGE_STD, join(dir, "lib", "forge-std"), "junction");
   writeFileSync(join(dir, "foundry.toml"), FOUNDRY_TOML);
   writeFileSync(join(dir, "remappings.txt"), "forge-std/=lib/forge-std/src/\n");
   writeFileSync(join(dir, TARGET_PATH), source);
   copyFileSync(HARNESS_SOURCE, join(dir, HARNESS_PATH));
   for (const f of findings) {
-    if (f.testSource !== undefined) writeFileSync(join(dir, testPath(f.id)), f.testSource);
+    if (f.testSource === undefined) continue;
+    if (!FINDING_ID_PATTERN.test(f.id)) {
+      throw new Error(`invalid finding id for sandbox path: ${f.id}`);
+    }
+    writeFileSync(join(dir, testPath(f.id)), f.testSource);
   }
   return dir;
 }
@@ -62,19 +72,20 @@ export function removeSandbox(dir: string): void {
   rmSync(dir, { recursive: true, force: true });
 }
 
-function sandboxEnv(): NodeJS.ProcessEnv {
+function sandboxEnv(tmpHome: string): NodeJS.ProcessEnv {
   const foundryBin = join(homedir(), ".foundry", "bin");
   return {
     PATH: [foundryBin, process.env.PATH ?? ""].join(delimiter),
-    HOME: homedir(),
+    HOME: tmpHome,
     ...(process.env.SYSTEMROOT !== undefined ? { SYSTEMROOT: process.env.SYSTEMROOT } : {}),
+    ...(process.env.TEMP !== undefined ? { TEMP: process.env.TEMP } : {}),
     NO_COLOR: "1",
   };
 }
 
 export function runForge(dir: string, args: string[]): Promise<ForgeRun> {
   return new Promise((resolve, reject) => {
-    const child = spawn("forge", args, { cwd: dir, env: sandboxEnv() });
+    const child = spawn("forge", args, { cwd: dir, env: sandboxEnv(dir) });
     let stdout = "";
     let stderr = "";
     let timedOut = false;

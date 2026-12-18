@@ -18,10 +18,26 @@ async function runSampleStream(isMockAgents: boolean): Promise<RunEvent[]> {
   assert.equal(sseRes.status, 200);
   const rawSse = await sseRes.text();
 
-  return rawSse
-    .split(/\r?\n/)
-    .filter((line) => line.startsWith("data:"))
-    .map((line) => RunEventSchema.parse(JSON.parse(line.slice(5).trim())));
+  const events: RunEvent[] = [];
+  let eventName = "message";
+  let sawDone = false;
+  for (const line of rawSse.split(/\r?\n/)) {
+    if (line.startsWith("event:")) {
+      eventName = line.slice(6).trim();
+      continue;
+    }
+    if (!line.startsWith("data:")) continue;
+    const payload = line.slice(5).trim();
+    if (eventName === "done") {
+      sawDone = true;
+      eventName = "message";
+      continue;
+    }
+    events.push(RunEventSchema.parse(JSON.parse(payload)));
+    eventName = "message";
+  }
+  assert.equal(sawDone, true, "SSE stream must end with event: done");
+  return events;
 }
 
 async function main(): Promise<void> {

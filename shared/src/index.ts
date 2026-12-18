@@ -13,3 +13,4 @@ export {
 } from "./rule.js";
 export { ProofResultSchema, type ProofResult } from "./proof-result.js";
 export { RunEventSchema, type RunEvent } from "./run-event.js";
+export { MAX_SOURCE_CHARS, MAX_WINDOW_SECONDS, MAX_UINT256_DECIMAL } from "./limits.js";

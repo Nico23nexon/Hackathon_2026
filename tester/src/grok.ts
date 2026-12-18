@@ -96,14 +96,24 @@ export async function callGrokStructured(req: StructuredRequest): Promise<unknow
 
   const raw = await res.text();
   if (!res.ok) {
-    throw new GrokError(`Grok HTTP ${res.status}: ${raw.slice(0, 500)}`);
+    throw new GrokError(`Grok HTTP ${res.status}: ${sanitizeUpstream(raw)}`);
   }
 
-  const body = JSON.parse(raw) as ResponsesBody;
+  let body: ResponsesBody;
+  try {
+    body = JSON.parse(raw) as ResponsesBody;
+  } catch {
+    throw new GrokError(`Grok HTTP 200 body is not JSON: ${sanitizeUpstream(raw)}`);
+  }
   const text = extractText(body);
   try {
     return JSON.parse(text) as unknown;
   } catch {
-    throw new GrokError(`Grok output is not JSON: ${text.slice(0, 200)}`);
+    throw new GrokError(`Grok output is not JSON: ${sanitizeUpstream(text)}`);
   }
+}
+
+/** Keep GrokError messages short and free of secrets/paths from upstream bodies. */
+function sanitizeUpstream(raw: string): string {
+  return raw.replace(/Bearer\s+[A-Za-z0-9._-]+/gi, "Bearer [redacted]").replace(/\s+/g, " ").trim().slice(0, 200);
 }

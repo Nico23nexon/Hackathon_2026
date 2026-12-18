@@ -196,7 +196,8 @@ async function main(): Promise<void> {
   );
   ProofResultSchema.parse(resF);
   assert.equal(resF.passed, true);
-  assert.equal(resF.attempts, 2);
+  // attempts counts protected proof rounds only (test rewrites before rules do not inflate it).
+  assert.equal(resF.attempts, 1);
   const unprotectedPropEvents = eventsF.filter(
     (e) => e.target === "unprotected" && e.message.includes("reentrancy-solvency"),
   );

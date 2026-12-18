@@ -20,15 +20,25 @@ export interface RunTestInput {
   property: string;
   /** undefined = plain (FirewallProxy with zero rules). Rule[] = FirewallProxy with those rules enabled. */
   rules?: Rule[];
+  /** When aborted, pending forge child processes are killed. */
+  signal?: AbortSignal;
 }
 
 const TIMEOUT_MS = 60_000;
 const MAX_BUFFER_BYTES = 16 * 1024 * 1024;
 const MAX_UINT256 = (1n << 256n) - 1n;
 const FUZZ_SEED = "0x46495245";
+const VM_ADDRESS = "0x7109709ecfa91a80626ff3989d68f67f5b1dd12d";
 
 const FORBIDDEN_CHEATCODES =
-  /\bvm\s*\.\s*(ffi|tryFfi|env\w*|setEnv|\w*File\w*|readDir|readLine|writeLine|fsMetadata|projectRoot|exists|isDir|isFile|\w*Fork\w*|rpc\w*|makePersistent|\w*[bB]roadcast\w*|etch)\b/;
+  /\bvm\s*\.\s*(ffi|tryFfi|env\w*|setEnv|\w*File\w*|readDir|readLine|writeLine|fsMetadata|projectRoot|exists|isDir|isFile|\w*Fork\w*|rpc\w*|makePersistent|\w*[bB]roadcast\w*|etch|sleep|unixTime|prompt)\b/;
+
+const FORBIDDEN_SANDBOX_PATTERNS: Array<[RegExp, string]> = [
+  [FORBIDDEN_CHEATCODES, "forbidden vm cheatcode"],
+  [/\b(Vm|VmSafe)\s*(constant|immutable|private|internal|public| )\s*\w+\s*=/, "Vm/VmSafe aliasing"],
+  [/hevm\s+cheat\s+code/i, "hevm cheat code"],
+  [new RegExp(VM_ADDRESS, "i"), "Foundry cheatcode address"],
+];
 
 const FOUNDRY_TOML = `[profile.default]
 src = "src"
@@ -178,11 +188,14 @@ contract ReentrantCaller {
 `;
 }
 
-function sandboxEnv(): NodeJS.ProcessEnv {
+function sandboxEnv(tmpHome: string): NodeJS.ProcessEnv {
   const foundryBin = join(homedir(), ".foundry", "bin");
   return {
     PATH: [foundryBin, process.env.PATH ?? ""].join(delimiter),
-    HOME: homedir(),
+    // Never point forge at the real user home (keystores, config).
+    HOME: tmpHome,
+    ...(process.env.SYSTEMROOT !== undefined ? { SYSTEMROOT: process.env.SYSTEMROOT } : {}),
+    ...(process.env.TEMP !== undefined ? { TEMP: process.env.TEMP } : {}),
     NO_COLOR: "1",
   };
 }
@@ -194,20 +207,29 @@ interface ExecOutcome {
   spawnError?: string;
 }
 
-function runForgeJson(cwd: string, matchPath: string): Promise<ExecOutcome> {
+function runForgeJson(cwd: string, matchPath: string, signal?: AbortSignal): Promise<ExecOutcome> {
   return new Promise((resolve) => {
+    if (signal?.aborted) {
+      resolve({ stdout: "", stderr: "", killed: true, spawnError: "aborted" });
+      return;
+    }
     execFile(
       "forge",
       ["test", "--json", "--offline", "--fuzz-seed", FUZZ_SEED, "--match-path", matchPath],
       {
         cwd,
-        env: sandboxEnv(),
+        env: sandboxEnv(cwd),
         timeout: TIMEOUT_MS,
         killSignal: "SIGKILL",
         maxBuffer: MAX_BUFFER_BYTES,
+        ...(signal !== undefined ? { signal } : {}),
       },
       (err, stdout, stderr) => {
-        const execErr = err as (NodeJS.ErrnoException & { killed?: boolean }) | null;
+        const execErr = err as (NodeJS.ErrnoException & { killed?: boolean; code?: string | number }) | null;
+        if (signal?.aborted || execErr?.name === "AbortError") {
+          resolve({ stdout, stderr, killed: true, spawnError: "aborted" });
+          return;
+        }
         if (execErr && execErr.code !== undefined && typeof execErr.code === "string") {
           resolve({
             stdout,
@@ -225,6 +247,14 @@ function runForgeJson(cwd: string, matchPath: string): Promise<ExecOutcome> {
       },
     );
   });
+}
+
+function findForbiddenSandbox(text: string): string | null {
+  for (const [pattern, label] of FORBIDDEN_SANDBOX_PATTERNS) {
+    const match = pattern.exec(text);
+    if (match !== null) return `${label}: ${match[0]}`;
+  }
+  return null;
 }
 
 interface ForgeTestEntry {
@@ -313,10 +343,15 @@ export async function runTest(input: RunTestInput): Promise<TestResult> {
     return makeResult(input, false, 0, "NO_TEST_SOURCE");
   }
 
+  if (input.signal?.aborted) {
+    return makeResult(input, false, 0, "TIMEOUT: aborted");
+  }
+
   const rules = input.rules !== undefined ? RuleSchema.array().parse(input.rules) : [];
-  const cheatcodeMatch = FORBIDDEN_CHEATCODES.exec(input.source) ?? FORBIDDEN_CHEATCODES.exec(input.testSource);
-  if (cheatcodeMatch !== null) {
-    return makeResult(input, false, 0, `FORBIDDEN_CHEATCODE: ${cheatcodeMatch[0]}`);
+  const forbidden =
+    findForbiddenSandbox(input.source) ?? findForbiddenSandbox(input.testSource);
+  if (forbidden !== null) {
+    return makeResult(input, false, 0, `FORBIDDEN_CHEATCODE: ${forbidden}`);
   }
 
   const proxySource = await readFile(FIREWALL_PROXY_PATH, "utf8");
@@ -334,6 +369,14 @@ export async function runTest(input: RunTestInput): Promise<TestResult> {
     await mkdir(join(tmp, "src"));
     await mkdir(join(tmp, "test"));
     await mkdir(join(tmp, "lib"));
+    // Keep HOME isolated, but reuse the host svm solc cache for offline compiles.
+    const svmHost = join(homedir(), ".local", "share", "svm");
+    await mkdir(join(tmp, ".local", "share"), { recursive: true });
+    try {
+      await symlink(svmHost, join(tmp, ".local", "share", "svm"), "junction");
+    } catch {
+      // Offline compile will fail clearly if svm is unavailable.
+    }
 
     try {
       await symlink(FORGE_STD_PATH, join(tmp, "lib", "forge-std"), "junction");
@@ -348,7 +391,7 @@ export async function runTest(input: RunTestInput): Promise<TestResult> {
     await writeFile(join(tmp, HARNESS_PATH), harnessSource, "utf8");
     await writeFile(join(tmp, testRelPath), input.testSource, "utf8");
 
-    const outcome = await runForgeJson(tmp, testRelPath);
+    const outcome = await runForgeJson(tmp, testRelPath, input.signal);
     return parseForgeOutput(input, outcome);
   } finally {
     await rm(tmp, { recursive: true, force: true });

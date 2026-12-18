@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { RunEventSchema, type RunEvent } from "@firewall/shared";
+import { MAX_SOURCE_CHARS, RunEventSchema, type RunEvent } from "@firewall/shared";
 import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { streamSSE } from "hono/streaming";
@@ -8,10 +8,22 @@ import { prove, type PickRules, type ProofEvent, type WriteProperties } from "..
 import type { DemoController } from "./demo.js";
 
 const SAMPLE_BANK_NORMAL_FINDINGS = sampleBankFindings.filter((f) => f.id.startsWith("normal-"));
+const DEFAULT_AI_TIMEOUT_MS = 120_000;
+const DEFAULT_CORS_ORIGINS = ["http://localhost:5173", "http://127.0.0.1:5173"];
+const RUN_TTL_MS = 30 * 60_000;
+const MAX_RUNS = 50;
+const MAX_CUSTOM_CONCURRENT = 2;
+const RATE_WINDOW_MS = 60_000;
+const RATE_LIMIT_RESET = 6;
+const RATE_LIMIT_RUNS = 10;
 
 export interface CreateAppOptions {
   isMockAgents?: boolean;
   demo?: DemoController | null;
+  aiTimeoutMs?: number;
+  /** Shared secret required in Authorization: Bearer … or x-defender-token. Empty = local-only trust. */
+  accessToken?: string;
+  corsOrigins?: string[];
 }
 
 function parseCreateRunBody(raw: unknown): { source?: string } | string {
@@ -20,8 +32,8 @@ function parseCreateRunBody(raw: unknown): { source?: string } | string {
   }
   const source = (raw as Record<string, unknown>).source;
   if (source === undefined) return {};
-  if (typeof source !== "string" || source.length < 1 || source.length > 100_000) {
-    return "source must be a non-empty string up to 100000 chars";
+  if (typeof source !== "string" || source.length < 1 || source.length > MAX_SOURCE_CHARS) {
+    return `source must be a non-empty string up to ${MAX_SOURCE_CHARS} chars`;
   }
   return { source };
 }
@@ -30,11 +42,61 @@ interface RunState {
   events: RunEvent[];
   done: boolean;
   wake: Set<() => void>;
+  createdAt: number;
 }
 
 function notifyAll(run: RunState): void {
   for (const fn of run.wake) fn();
   run.wake.clear();
+}
+
+/** Log full detail server-side; return a short client-safe message. */
+function clientError(err: unknown, fallback: string): string {
+  const message = err instanceof Error ? err.message : String(err);
+  console.error("[defender]", message);
+  if (/ENOENT|EACCES|ECONNREFUSED|private key|rpc|api\.|/i.test(message) || message.length > 180) {
+    return fallback;
+  }
+  return message.slice(0, 180);
+}
+
+function authorized(c: { req: { header: (name: string) => string | undefined } }, token: string): boolean {
+  if (token === "") return true;
+  const header = c.req.header("authorization") ?? "";
+  const bearer = header.toLowerCase().startsWith("bearer ") ? header.slice(7).trim() : "";
+  const alt = c.req.header("x-defender-token")?.trim() ?? "";
+  return bearer === token || alt === token;
+}
+
+type TimedProofOutcome =
+  | { kind: "result"; result: Awaited<ReturnType<typeof prove>> }
+  | { kind: "timeout" }
+  | { kind: "error"; message: string };
+
+async function runProofWithTimeout(
+  runProof: (signal: AbortSignal) => Promise<Awaited<ReturnType<typeof prove>>>,
+  timeoutMs: number,
+): Promise<TimedProofOutcome> {
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeoutPromise = new Promise<TimedProofOutcome>((resolve) => {
+    timer = setTimeout(() => {
+      controller.abort();
+      resolve({ kind: "timeout" });
+    }, timeoutMs);
+  });
+  const proofPromise: Promise<TimedProofOutcome> = runProof(controller.signal)
+    .then((result): TimedProofOutcome => ({ kind: "result", result }))
+    .catch((err: unknown): TimedProofOutcome => ({
+      kind: "error",
+      message: clientError(err, "AI proof failed"),
+    }));
+  try {
+    return await Promise.race([proofPromise, timeoutPromise]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+    if (!controller.signal.aborted) controller.abort();
+  }
 }
 
 export function createApp(
@@ -43,13 +105,61 @@ export function createApp(
   options?: CreateAppOptions,
 ): Hono {
   const app = new Hono();
-  app.use("*", cors());
+  const corsOrigins = options?.corsOrigins ?? DEFAULT_CORS_ORIGINS;
+  const accessToken = options?.accessToken ?? process.env.DEFENDER_TOKEN?.trim() ?? "";
+  const aiTimeoutMs = options?.aiTimeoutMs ?? Number(process.env.AI_TIMEOUT_MS ?? DEFAULT_AI_TIMEOUT_MS);
 
-  // shortcut: in-memory runs and single-process demo lock; fine for single-server demo.
+  app.use(
+    "*",
+    cors({
+      origin: corsOrigins,
+      allowMethods: ["GET", "POST", "OPTIONS"],
+      allowHeaders: ["Content-Type", "Authorization", "x-defender-token", "Accept"],
+    }),
+  );
+
   const runs = new Map<string, RunState>();
   const isMock = options?.isMockAgents ?? false;
   const demo = options?.demo ?? null;
   let demoBusy = false;
+  let customInFlight = 0;
+  const rateBuckets = new Map<string, { reset: number; runs: number; windowStart: number }>();
+
+  function evictRuns(): void {
+    const now = Date.now();
+    for (const [id, run] of runs) {
+      if (run.done && now - run.createdAt > RUN_TTL_MS) runs.delete(id);
+    }
+    while (runs.size > MAX_RUNS) {
+      let oldestId: string | undefined;
+      let oldestAt = Infinity;
+      for (const [id, run] of runs) {
+        if (run.done && run.createdAt < oldestAt) {
+          oldestAt = run.createdAt;
+          oldestId = id;
+        }
+      }
+      if (oldestId === undefined) break;
+      runs.delete(oldestId);
+    }
+  }
+
+  function rateLimit(key: string, kind: "reset" | "runs"): string | null {
+    const now = Date.now();
+    let bucket = rateBuckets.get(key);
+    if (bucket === undefined || now - bucket.windowStart > RATE_WINDOW_MS) {
+      bucket = { reset: 0, runs: 0, windowStart: now };
+      rateBuckets.set(key, bucket);
+    }
+    if (kind === "reset") {
+      bucket.reset += 1;
+      if (bucket.reset > RATE_LIMIT_RESET) return "Too many reset requests; try again later";
+    } else {
+      bucket.runs += 1;
+      if (bucket.runs > RATE_LIMIT_RUNS) return "Too many run requests; try again later";
+    }
+    return null;
+  }
 
   function pushEvent(runId: string, run: RunState, event: ProofEvent): void {
     const validated = RunEventSchema.parse({
@@ -61,7 +171,21 @@ export function createApp(
     notifyAll(run);
   }
 
+  function requireAuth(c: Parameters<typeof authorized>[0]) {
+    if (!authorized(c, accessToken)) {
+      return { error: "Unauthorized", status: 401 as const };
+    }
+    return null;
+  }
+
   app.post("/runs", async (c) => {
+    const authErr = requireAuth(c);
+    if (authErr) return c.json({ error: authErr.error }, authErr.status);
+
+    const clientKey = c.req.header("x-forwarded-for")?.split(",")[0]?.trim() || "local";
+    const limited = rateLimit(clientKey, "runs");
+    if (limited !== null) return c.json({ error: limited }, 429);
+
     let rawBody: unknown;
     try {
       rawBody = await c.req.json();
@@ -79,12 +203,19 @@ export function createApp(
     if (willRunDemo && demoBusy) {
       return c.json({ error: "A demo run is already in progress" }, 409);
     }
+    if (!usingDefault && customInFlight >= MAX_CUSTOM_CONCURRENT) {
+      return c.json({ error: "Too many concurrent custom runs" }, 429);
+    }
     if (willRunDemo) {
       demoBusy = true;
     }
+    if (!usingDefault) {
+      customInFlight += 1;
+    }
 
+    evictRuns();
     const runId = randomUUID();
-    const run: RunState = { events: [], done: false, wake: new Set() };
+    const run: RunState = { events: [], done: false, wake: new Set(), createdAt: Date.now() };
     runs.set(runId, run);
 
     const source = parsed.source ?? sampleBankSource;
@@ -97,11 +228,37 @@ export function createApp(
 
     const normalFindings = usingDefault ? SAMPLE_BANK_NORMAL_FINDINGS : undefined;
     void (async () => {
-      const result = await prove(source, writeProperties, pickRules, {
-        ...(normalFindings !== undefined ? { normalFindings } : {}),
-        onEvent: (ev) => pushEvent(runId, run, ev),
-      });
+      const outcome = await runProofWithTimeout(
+        (signal) =>
+          prove(source, writeProperties, pickRules, {
+            ...(normalFindings !== undefined ? { normalFindings } : {}),
+            onEvent: (ev) => {
+              if (!run.done) pushEvent(runId, run, ev);
+            },
+            signal,
+          }),
+        Number.isFinite(aiTimeoutMs) && aiTimeoutMs > 0 ? aiTimeoutMs : DEFAULT_AI_TIMEOUT_MS,
+      );
 
+      if (outcome.kind === "timeout") {
+        pushEvent(runId, run, {
+          agent: "system",
+          status: "failed",
+          message: `proof timed out after ${Math.round(aiTimeoutMs / 1000)}s`,
+        });
+        return;
+      }
+
+      if (outcome.kind === "error") {
+        pushEvent(runId, run, {
+          agent: "system",
+          status: "failed",
+          message: `run error: ${outcome.message}`,
+        });
+        return;
+      }
+
+      const result = outcome.result;
       if (result.detail === "No violation found") {
         pushEvent(runId, run, {
           agent: "system",
@@ -142,25 +299,35 @@ export function createApp(
       });
     })()
       .catch((err: unknown) => {
-        const message = err instanceof Error ? err.message : String(err);
         pushEvent(runId, run, {
           agent: "system",
           status: "failed",
-          message: `run error: ${message}`,
+          message: `run error: ${clientError(err, "internal run error")}`,
         });
       })
       .finally(() => {
         if (willRunDemo) {
           demoBusy = false;
         }
+        if (!usingDefault) {
+          customInFlight = Math.max(0, customInFlight - 1);
+        }
         run.done = true;
         notifyAll(run);
+        evictRuns();
       });
 
     return c.json({ runId }, 202);
   });
 
   app.post("/demo/reset", async (c) => {
+    const authErr = requireAuth(c);
+    if (authErr) return c.json({ error: authErr.error }, authErr.status);
+
+    const clientKey = c.req.header("x-forwarded-for")?.split(",")[0]?.trim() || "local";
+    const limited = rateLimit(clientKey, "reset");
+    if (limited !== null) return c.json({ error: limited }, 429);
+
     if (demo === null) {
       return c.json({ error: "Live demo wallet not configured" }, 503);
     }
@@ -172,8 +339,7 @@ export function createApp(
       const result = await demo.reset();
       return c.json(result, 200);
     } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : String(err);
-      return c.json({ error: message }, 500);
+      return c.json({ error: clientError(err, "demo reset failed") }, 500);
     } finally {
       demoBusy = false;
     }
@@ -212,6 +378,11 @@ export function createApp(
           run.wake.add(resolve);
         });
         currentWake = undefined;
+      }
+
+      if (!aborted) {
+        // Explicit terminal event so clients do not treat mid-run disconnects as success.
+        await stream.writeSSE({ event: "done", data: "{\"ok\":true}" });
       }
     });
   });

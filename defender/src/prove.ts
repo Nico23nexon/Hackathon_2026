@@ -17,6 +17,8 @@ export type ProofEvent = Omit<RunEvent, "runId" | "time">;
 export interface ProveOptions {
   normalFindings?: Finding[];
   onEvent?: (event: ProofEvent) => void;
+  /** Cancels pending LLM waits and forge child processes. */
+  signal?: AbortSignal;
 }
 
 const MAX_ATTEMPTS = 4;
@@ -100,6 +102,14 @@ function formatFeedback(
  * A proof requires at least one real unprotected failure, at least one `normal-` check,
  * and every property and normal-use check holding under the picked rules.
  */
+function assertNotAborted(signal?: AbortSignal): void {
+  if (signal?.aborted) {
+    const err = new Error("proof aborted");
+    err.name = "AbortError";
+    throw err;
+  }
+}
+
 export async function prove(
   source: string,
   writeProperties: WriteProperties,
@@ -107,9 +117,11 @@ export async function prove(
   options?: ProveOptions,
 ): Promise<ProofResult> {
   const emit = options?.onEvent ?? (() => {});
+  const signal = options?.signal;
   const extraNormals =
     options?.normalFindings !== undefined ? FindingSchema.array().parse(options.normalFindings) : [];
 
+  assertNotAborted(signal);
   let findings = FindingSchema.array().parse(await writeProperties(source));
   emit({ agent: "tester", status: "passed", message: `${findings.length} finding(s) received` });
 
@@ -122,6 +134,7 @@ export async function prove(
   let feedback: string | undefined;
 
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+    assertNotAborted(signal);
     const allFindings = mergeFindings(findings, extraNormals);
     const problem = findTestProblems(allFindings);
     if (problem !== undefined) {
@@ -144,6 +157,7 @@ export async function prove(
             testSource: f.testSource!,
             findingId: f.id,
             property: f.property,
+            ...(signal !== undefined ? { signal } : {}),
           }),
         ),
       );
@@ -170,6 +184,7 @@ export async function prove(
         lastPropertiesHold = false;
         lastNormalUseWorks = false;
         if (attempt < MAX_ATTEMPTS) {
+          assertNotAborted(signal);
           findings = FindingSchema.array().parse(await writeProperties(source, feedback));
         }
         continue;
@@ -206,6 +221,7 @@ export async function prove(
     }
 
     protectedAttempts += 1;
+    assertNotAborted(signal);
     const rules = RuleSchema.array().parse(await pickRules(source, allFindings, feedback));
     lastRules = rules;
 
@@ -230,6 +246,7 @@ export async function prove(
           findingId: f.id,
           property: f.property,
           rules,
+          ...(signal !== undefined ? { signal } : {}),
         }),
       ),
     );
@@ -258,7 +275,7 @@ export async function prove(
     if (propertiesHold && normalUseWorks) {
       return ProofResultSchema.parse({
         passed: true,
-        attempts: attempt,
+        attempts: protectedAttempts,
         propertiesHold: true,
         normalUseWorks: true,
         rules,
@@ -268,6 +285,7 @@ export async function prove(
 
     feedback = formatFeedback(allFindings, results, propertiesHold, normalUseWorks);
     if (attempt < MAX_ATTEMPTS && needsTestRewrite(results)) {
+      assertNotAborted(signal);
       findings = FindingSchema.array().parse(await writeProperties(source, feedback));
       baselineRan = false;
     }
@@ -275,7 +293,7 @@ export async function prove(
 
   return ProofResultSchema.parse({
     passed: false,
-    attempts: MAX_ATTEMPTS,
+    attempts: protectedAttempts,
     propertiesHold: lastPropertiesHold,
     normalUseWorks: lastNormalUseWorks,
     rules: lastRules,
