@@ -19,12 +19,18 @@ contract FirewallProxy {
     error MutableStaticDelegate();
     error InvalidWindow();
     error EmptyAllowed();
+    error ZeroAddress();
 
     event RuleEnabledUpdated(uint8 indexed ruleType, bool enabled);
     event ImplementationUpgraded(address indexed implementation);
+    event AdminTransferred(address indexed previousAdmin, address indexed newAdmin);
     event MaxOutflowPerTxUpdated(uint256 maxWei);
     event MaxOutflowPerWindowUpdated(uint256 maxWei, uint256 windowSeconds);
     event RestrictedFunctionUpdated(bytes4 indexed selector, address[] allowed);
+    event RestrictedFunctionCleared(bytes4 indexed selector);
+
+    /// @dev Upper bound for MAX_OUTFLOW_PER_WINDOW length (365 days).
+    uint256 internal constant MAX_WINDOW_SECONDS = 365 days;
 
     /// @dev Indexes match RULE_TYPES in shared/src/rule.ts.
     uint8 internal constant RULE_NO_REENTRANCY = 0;
@@ -174,7 +180,7 @@ contract FirewallProxy {
 
     function firewallSetMaxOutflowPerWindow(uint256 maxWei, uint256 windowSeconds) external {
         if (msg.sender != _admin()) revert NotAdmin();
-        if (windowSeconds == 0) revert InvalidWindow();
+        if (windowSeconds == 0 || windowSeconds > MAX_WINDOW_SECONDS) revert InvalidWindow();
         FirewallStorage storage $ = _firewallStorage();
         $.maxOutflowPerWindow = maxWei;
         $.windowSeconds = windowSeconds;
@@ -201,18 +207,62 @@ contract FirewallProxy {
         uint256 allowedLength = allowed.length;
         for (uint256 i = 0; i < allowedLength; ++i) {
             address account = allowed[i];
+            if (account == address(0)) revert ZeroAddress();
+            if ($.restrictedAllowed[selector][account]) continue;
             $.restrictedAllowed[selector][account] = true;
             $.restrictedAllowedList[selector].push(account);
         }
+        if ($.restrictedAllowedList[selector].length == 0) revert EmptyAllowed();
         $.lastRestrictedSelector = selector;
         emit RestrictedFunctionUpdated(selector, allowed);
     }
 
+    /// @dev Clears a previously restricted selector so any caller may use it again.
+    function firewallClearRestrictedFunction(bytes4 selector) external {
+        if (msg.sender != _admin()) revert NotAdmin();
+
+        FirewallStorage storage $ = _firewallStorage();
+        if (!$.restrictedSelectorSet[selector]) return;
+
+        address[] storage previous = $.restrictedAllowedList[selector];
+        uint256 previousLength = previous.length;
+        for (uint256 i = 0; i < previousLength; ++i) {
+            $.restrictedAllowed[selector][previous[i]] = false;
+        }
+        delete $.restrictedAllowedList[selector];
+        $.restrictedSelectorSet[selector] = false;
+
+        bytes4[] storage selectors = $.restrictedSelectors;
+        uint256 selectorsLength = selectors.length;
+        for (uint256 i = 0; i < selectorsLength; ++i) {
+            if (selectors[i] == selector) {
+                selectors[i] = selectors[selectorsLength - 1];
+                selectors.pop();
+                break;
+            }
+        }
+
+        if ($.lastRestrictedSelector == selector) {
+            $.lastRestrictedSelector = selectors.length == 0 ? bytes4(0) : selectors[selectors.length - 1];
+        }
+        emit RestrictedFunctionCleared(selector);
+    }
+
     function firewallUpgradeTo(address newImplementation) external {
         if (msg.sender != _admin()) revert NotAdmin();
+        if (newImplementation == address(this)) revert InvalidImplementation();
         if (newImplementation.code.length == 0) revert InvalidImplementation();
         _setImplementation(newImplementation);
         emit ImplementationUpgraded(newImplementation);
+    }
+
+    /// @dev Admin-only immediate admin rotation. Zero address is rejected.
+    function firewallTransferAdmin(address newAdmin) external {
+        if (msg.sender != _admin()) revert NotAdmin();
+        if (newAdmin == address(0)) revert InvalidAdmin();
+        address previous = _admin();
+        _setAdmin(newAdmin);
+        emit AdminTransferred(previous, newAdmin);
     }
 
     /// @dev Self-call used only to detect a mutable context. The probe writes
@@ -354,9 +404,11 @@ contract FirewallProxy {
         _tstore(_depthSlot(), depth - 1);
     }
 
+    /// @dev Fixed windows can allow up to ~2x the cap across a boundary reset.
+    ///      Uses subtraction so large windowSeconds cannot overflow timestamp math.
     function _accrueWindow(FirewallStorage storage $, uint256 outflow) private {
         uint256 windowSeconds = $.windowSeconds;
-        if (windowSeconds == 0 || block.timestamp >= $.windowStartedAt + windowSeconds) {
+        if (windowSeconds == 0 || block.timestamp - $.windowStartedAt >= windowSeconds) {
             $.windowStartedAt = block.timestamp;
             $.windowOutflow = 0;
         }

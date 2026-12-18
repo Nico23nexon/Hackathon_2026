@@ -224,6 +224,71 @@ contract FirewallRulesTest is Test {
         vm.stopPrank();
     }
 
+    function test_windowSecondsRejectsZeroAndHugeValues() public {
+        vm.startPrank(admin);
+        vm.expectRevert(FirewallProxy.InvalidWindow.selector);
+        proxy.firewallSetMaxOutflowPerWindow(1 ether, 0);
+
+        vm.expectRevert(FirewallProxy.InvalidWindow.selector);
+        proxy.firewallSetMaxOutflowPerWindow(1 ether, 365 days + 1);
+        vm.stopPrank();
+    }
+
+    function test_restrictedFunctionRejectsZeroAndDedupesAllowed() public {
+        address[] memory withZero = new address[](1);
+        withZero[0] = address(0);
+        vm.prank(admin);
+        vm.expectRevert(FirewallProxy.ZeroAddress.selector);
+        proxy.firewallSetRestrictedFunction(SampleBank.withdraw.selector, withZero);
+
+        address[] memory dupes = new address[](3);
+        dupes[0] = user;
+        dupes[1] = user;
+        dupes[2] = user;
+        vm.prank(admin);
+        proxy.firewallSetRestrictedFunction(SampleBank.withdraw.selector, dupes);
+        assertTrue(proxy.firewallIsRestrictedAllowed(SampleBank.withdraw.selector, user));
+    }
+
+    function test_clearRestrictedFunctionAllowsCallerAgain() public {
+        _restrictWithdraw(user);
+        _depositAs(stranger, USER_AMOUNT);
+        vm.prank(stranger);
+        vm.expectRevert(
+            abi.encodeWithSelector(FirewallProxy.FirewallBlocked.selector, proxy.firewallRuleRestrictedFunction())
+        );
+        bank.withdraw();
+
+        vm.prank(admin);
+        proxy.firewallClearRestrictedFunction(SampleBank.withdraw.selector);
+        assertFalse(proxy.firewallIsRestrictedSelector(SampleBank.withdraw.selector));
+
+        uint256 before = stranger.balance;
+        vm.prank(stranger);
+        bank.withdraw();
+        assertEq(stranger.balance, before + USER_AMOUNT);
+    }
+
+    function test_upgradeRejectsSelfAndTransferAdminWorks() public {
+        vm.prank(admin);
+        vm.expectRevert(FirewallProxy.InvalidImplementation.selector);
+        proxy.firewallUpgradeTo(address(proxy));
+
+        address newAdmin = address(0xAD);
+        vm.prank(admin);
+        proxy.firewallTransferAdmin(newAdmin);
+        assertEq(proxy.firewallAdmin(), newAdmin);
+
+        uint8 ruleType = proxy.firewallRuleNoReentrancy();
+        vm.prank(admin);
+        vm.expectRevert(FirewallProxy.NotAdmin.selector);
+        proxy.firewallSetRuleEnabled(ruleType, true);
+
+        vm.prank(newAdmin);
+        proxy.firewallSetRuleEnabled(ruleType, true);
+        assertTrue(proxy.firewallIsRuleEnabled(ruleType));
+    }
+
     function _enableMaxOutflowPerTx(uint256 maxWei) internal {
         uint8 ruleType = proxy.firewallRuleMaxOutflowPerTx();
         vm.startPrank(admin);

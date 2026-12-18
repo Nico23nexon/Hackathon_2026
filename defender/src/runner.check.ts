@@ -72,6 +72,21 @@ async function main(): Promise<void> {
     `expected FORBIDDEN_CHEATCODE, got ${forbidden.detail}`,
   );
   console.log("ok forbidden cheatcode blocked");
+
+  const aliased = await runTest({
+    source: sampleBankSource,
+    testSource:
+      "interface Vm { function ffi(string[] calldata) external returns (bytes memory); }\n" +
+      "contract Foo { Vm constant c = Vm(0x7109709ECfa91a80626fF3989D68f67F5b1DD12D); }",
+    findingId: normalFinding.id,
+    property: normalFinding.property,
+  });
+  assert.equal(aliased.held, false);
+  assert.ok(
+    aliased.detail?.startsWith("FORBIDDEN_CHEATCODE:"),
+    `expected FORBIDDEN_CHEATCODE for Vm alias, got ${aliased.detail}`,
+  );
+  console.log("ok Vm address alias blocked");
 }
 
 main().catch((err) => {

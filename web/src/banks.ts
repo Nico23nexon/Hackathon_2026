@@ -1,4 +1,5 @@
-import type { RuleType, RunEvent } from "@firewall/shared";
+import type { RuleType } from "@firewall/shared";
+import type { DemoRunEvent } from "./run-event.js";
 
 export type BankView = {
   balanceWei: string | null;
@@ -8,9 +9,14 @@ export type BankView = {
   txHash: string | null;
 };
 
-function emptyBank(): BankView {
+export type BankBalances = {
+  unprotectedWei: string | null;
+  protectedWei: string | null;
+};
+
+function emptyBank(balanceWei: string | null = null): BankView {
   return {
-    balanceWei: null,
+    balanceWei,
     drained: false,
     blocked: false,
     ruleType: null,
@@ -18,19 +24,26 @@ function emptyBank(): BankView {
   };
 }
 
-function bankFor(target: RunEvent["target"], unprotected: BankView, protectedBank: BankView): BankView | null {
+function bankFor(
+  target: DemoRunEvent["target"],
+  unprotected: BankView,
+  protectedBank: BankView,
+): BankView | null {
   if (target === "unprotected") return unprotected;
   if (target === "protected") return protectedBank;
   return null;
 }
 
-/** Latest balance and end state for each bank, taken only from RunEvent fields. */
-export function banksFromEvents(events: readonly RunEvent[]): {
+/** Seed balances come from GET /state. Events may update them later. */
+export function banksFromEvents(
+  events: readonly DemoRunEvent[],
+  seed: BankBalances = { unprotectedWei: null, protectedWei: null },
+): {
   unprotected: BankView;
   protected: BankView;
 } {
-  const unprotected = emptyBank();
-  const protectedBank = emptyBank();
+  const unprotected = emptyBank(seed.unprotectedWei);
+  const protectedBank = emptyBank(seed.protectedWei);
 
   for (const event of events) {
     const side = bankFor(event.target, unprotected, protectedBank);

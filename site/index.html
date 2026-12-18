@@ -1,0 +1,1199 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FIREWALL — Same code. Same attack. One has a firewall.</title>
+  <meta
+    name="description"
+    content="FIREWALL is a defensive security tool for smart contract developers. AI writes safety tests, Foundry proves the bug, AI picks a protection rule, and the same test proves the fix."
+  />
+  <link rel="icon" href="./assets/favicon.svg" type="image/svg+xml" />
+  <style>
+    @font-face {
+      font-family: "Onest";
+      font-style: normal;
+      font-weight: 400;
+      font-display: swap;
+      src: url("./fonts/onest-latin-400-normal.woff2") format("woff2");
+    }
+
+    :root {
+      --bg: #0D0D0F;
+      --card: #1A1A1B;
+      --border: rgba(255, 255, 255, 0.1);
+      --text: #EDEDED;
+      --muted: #8E8E8E;
+      --drained: #EB4D3D;
+      --blocked: #70E085;
+      --hairline: rgba(255, 255, 255, 0.08);
+      --mono: ui-monospace, "SF Mono", "Cascadia Mono", "Segoe UI Mono", Menlo, Consolas, monospace;
+      --pad: clamp(1.25rem, 4vw, 4.5rem);
+      --max: 68rem;
+    }
+
+    *,
+    *::before,
+    *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html {
+      scroll-behavior: smooth;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      html {
+        scroll-behavior: auto;
+      }
+    }
+
+    body {
+      min-height: 100%;
+      background: var(--bg);
+      color: var(--text);
+      font-family: "Onest", system-ui, sans-serif;
+      font-weight: 400;
+      letter-spacing: -0.02em;
+      -webkit-font-smoothing: antialiased;
+      line-height: 1.45;
+    }
+
+    .grain {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 50;
+      opacity: 0.045;
+      background-image: url("./assets/grain.svg");
+      background-size: 180px 180px;
+      mix-blend-mode: soft-light;
+    }
+
+    a {
+      color: inherit;
+    }
+
+    a:focus-visible,
+    button:focus-visible {
+      outline: 2px solid var(--text);
+      outline-offset: 3px;
+    }
+
+    .wrap {
+      width: min(100% - 2 * var(--pad), var(--max));
+      margin-inline: auto;
+    }
+
+    .label {
+      font-family: var(--mono);
+      font-size: 0.75rem;
+      line-height: 1;
+      letter-spacing: 0.22em;
+      text-transform: uppercase;
+      color: var(--muted);
+      margin-bottom: 1.25rem;
+    }
+
+    .headline {
+      font-size: clamp(2rem, 5.5vw, 3.75rem);
+      line-height: 1.08;
+      letter-spacing: -0.03em;
+      font-weight: 400;
+      max-width: 18ch;
+    }
+
+    .headline .hi {
+      color: var(--text);
+    }
+
+    .headline .lo {
+      color: var(--muted);
+    }
+
+    .lede {
+      margin-top: 1.25rem;
+      max-width: 38rem;
+      font-size: clamp(1rem, 2.2vw, 1.25rem);
+      color: var(--muted);
+      letter-spacing: -0.01em;
+    }
+
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 2.75rem;
+      padding: 0 1.35rem;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: transparent;
+      color: var(--text);
+      font-family: "Onest", system-ui, sans-serif;
+      font-size: 1rem;
+      letter-spacing: -0.01em;
+      text-decoration: none;
+      cursor: pointer;
+      transition: background 160ms ease, border-color 160ms ease;
+    }
+
+    .pill:hover {
+      background: rgba(255, 255, 255, 0.04);
+      border-color: rgba(255, 255, 255, 0.18);
+    }
+
+    .pill.is-solid {
+      background: var(--text);
+      color: var(--bg);
+      border-color: var(--text);
+    }
+
+    .pill.is-solid:hover {
+      background: #fff;
+      border-color: #fff;
+    }
+
+    .tag {
+      display: inline-flex;
+      align-items: center;
+      height: 2rem;
+      padding: 0 0.9rem;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      font-family: var(--mono);
+      font-size: 0.75rem;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+
+    .tag.drained {
+      color: var(--drained);
+      border-color: rgba(235, 77, 61, 0.35);
+    }
+
+    .tag.blocked {
+      color: var(--blocked);
+      border-color: rgba(112, 224, 133, 0.35);
+    }
+
+    .site-header {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      backdrop-filter: blur(10px);
+      background: rgba(13, 13, 15, 0.82);
+      border-bottom: 1px solid var(--hairline);
+    }
+
+    .site-header .inner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+      min-height: 3.75rem;
+    }
+
+    .brand {
+      font-family: var(--mono);
+      font-size: 0.8rem;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      text-decoration: none;
+      color: var(--text);
+    }
+
+    .nav {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.65rem;
+    }
+
+    .section {
+      padding: clamp(3.5rem, 9vw, 7rem) 0;
+      border-bottom: 1px solid var(--hairline);
+    }
+
+    .section:last-of-type {
+      border-bottom: none;
+    }
+
+    /* —— Hero —— */
+    .hero {
+      padding-top: clamp(3rem, 8vw, 6rem);
+      padding-bottom: clamp(3.5rem, 9vw, 7rem);
+    }
+
+    .hero-grid {
+      display: grid;
+      gap: 2.5rem;
+      align-items: center;
+    }
+
+    @media (min-width: 900px) {
+      .hero-grid {
+        grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+        gap: 3.5rem;
+      }
+    }
+
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.75rem;
+      margin-top: 1.75rem;
+    }
+
+    .vault {
+      width: 100%;
+      max-width: 26rem;
+      aspect-ratio: 400 / 280;
+      display: grid;
+      place-items: center;
+      background: #000;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      overflow: hidden;
+      margin-inline: auto;
+    }
+
+    .vault pre {
+      margin: 0;
+      font-family: var(--mono);
+      font-size: clamp(0.65rem, 1.7vw, 0.9rem);
+      line-height: 1.15;
+      color: #9A9A9A;
+      white-space: pre;
+      transform-origin: center;
+      animation: vault-breathe 8s ease-in-out infinite;
+    }
+
+    @keyframes vault-breathe {
+      0%, 100% { transform: translateY(0); opacity: 0.82; }
+      50% { transform: translateY(-4px); opacity: 1; }
+    }
+
+    .outcome-row {
+      display: flex;
+      justify-content: center;
+      gap: 0.75rem;
+      margin-top: 1rem;
+    }
+
+    /* —— Demo video —— */
+    .demo-slot[hidden],
+    #demo[hidden] {
+      display: none !important;
+    }
+
+    .demo-slot video {
+      display: block;
+      width: 100%;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: #000;
+    }
+
+    /* —— Banks —— */
+    .banks-grid {
+      display: grid;
+      gap: 1rem;
+      margin-top: 2rem;
+    }
+
+    @media (min-width: 720px) {
+      .banks-grid {
+        grid-template-columns: 1fr 1fr;
+        gap: 1.25rem;
+      }
+    }
+
+    .bank {
+      padding: 1.5rem 1.35rem 1.35rem;
+      min-height: 13rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.75rem;
+    }
+
+    .bank-kicker {
+      font-family: var(--mono);
+      font-size: 0.7rem;
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+
+    .bank-balance {
+      font-size: clamp(2rem, 5vw, 3rem);
+      letter-spacing: -0.04em;
+      line-height: 1;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .bank-balance .unit {
+      font-size: 0.4em;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+      margin-left: 0.25em;
+    }
+
+    .bank-foot {
+      margin-top: auto;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.75rem;
+    }
+
+    .explorer {
+      font-family: var(--mono);
+      font-size: 0.8rem;
+      color: var(--muted);
+      text-decoration: none;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .explorer:hover {
+      color: var(--text);
+    }
+
+    .explorer[hidden] {
+      display: none !important;
+    }
+
+    .donate[hidden] {
+      display: none !important;
+    }
+
+    .caption {
+      margin-top: 1.25rem;
+      font-family: var(--mono);
+      font-size: 0.8rem;
+      color: var(--muted);
+      letter-spacing: 0.02em;
+    }
+
+    /* —— How it works —— */
+    .flow-card {
+      margin-top: 2rem;
+      overflow: hidden;
+    }
+
+    .flow-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+      padding: 1.1rem 1.25rem;
+      border-bottom: 1px solid var(--hairline);
+      min-height: 3.75rem;
+    }
+
+    .flow-row:last-child {
+      border-bottom: none;
+    }
+
+    .flow-left {
+      display: flex;
+      align-items: center;
+      gap: 0.85rem;
+      font-size: 1.05rem;
+      letter-spacing: -0.02em;
+    }
+
+    .icon-box {
+      width: 2.4rem;
+      height: 2.4rem;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+      color: var(--muted);
+    }
+
+    .icon-box svg {
+      width: 1.15rem;
+      height: 1.15rem;
+      stroke: currentColor;
+      fill: none;
+      stroke-width: 1.5;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+    .flow-val {
+      font-family: var(--mono);
+      font-size: 0.8rem;
+      color: var(--muted);
+      letter-spacing: 0.08em;
+    }
+
+    /* —— Rules —— */
+    .rules-list {
+      list-style: none;
+      margin-top: 2rem;
+      display: grid;
+      gap: 0.85rem;
+    }
+
+    .rule-item {
+      padding: 1.25rem 1.35rem;
+    }
+
+    .rule-name {
+      font-family: var(--mono);
+      font-size: 0.75rem;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--text);
+      margin-bottom: 0.55rem;
+    }
+
+    .rule-copy {
+      color: var(--muted);
+      font-size: 1rem;
+      max-width: 42rem;
+    }
+
+    /* —— Results —— */
+    .stats-grid {
+      display: grid;
+      gap: 1rem;
+      margin-top: 2rem;
+    }
+
+    @media (min-width: 720px) {
+      .stats-grid {
+        grid-template-columns: repeat(3, 1fr);
+      }
+    }
+
+    .stat-card {
+      padding: 1.75rem 1.5rem;
+      min-height: 10rem;
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-end;
+    }
+
+    .stat-value {
+      font-size: clamp(2rem, 4vw, 2.75rem);
+      letter-spacing: -0.03em;
+      line-height: 1.1;
+    }
+
+    .stat-label {
+      margin-top: 0.65rem;
+      font-size: 1rem;
+      color: var(--muted);
+    }
+
+    /* —— Limits —— */
+    .limits {
+      list-style: none;
+      margin-top: 2rem;
+      display: grid;
+      gap: 0;
+      overflow: hidden;
+    }
+
+    .limits li {
+      padding: 1.15rem 1.35rem;
+      border-bottom: 1px solid var(--hairline);
+      color: var(--muted);
+      font-size: 1.05rem;
+    }
+
+    .limits li:last-child {
+      border-bottom: none;
+    }
+
+    /* —— Team —— */
+    .team-meta {
+      margin-top: 2rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.85rem;
+    }
+
+    .brand-line {
+      font-size: clamp(1.5rem, 3vw, 2rem);
+      letter-spacing: -0.02em;
+    }
+
+    .team-line,
+    .repo-line {
+      font-family: var(--mono);
+      font-size: 0.95rem;
+      color: var(--muted);
+      letter-spacing: 0.02em;
+    }
+
+    .repo-line a {
+      color: var(--muted);
+      text-decoration: none;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .repo-line a:hover {
+      color: var(--text);
+    }
+
+    .donate {
+      padding: 0 0 2.5rem;
+    }
+
+    .donate-card {
+      padding: 1.15rem 1.25rem 1.2rem;
+    }
+
+    .donate-label {
+      font-family: var(--mono);
+      font-size: 0.7rem;
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+      color: var(--muted);
+      margin-bottom: 0.65rem;
+    }
+
+    .donate-address {
+      font-family: var(--mono);
+      font-size: 0.78rem;
+      line-height: 1.5;
+      color: var(--text);
+      letter-spacing: 0.02em;
+      word-break: break-all;
+    }
+
+    .donate-actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.85rem 1.1rem;
+      margin-top: 0.85rem;
+    }
+
+    .donate-copy {
+      appearance: none;
+      background: transparent;
+      color: var(--muted);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      min-height: 2rem;
+      padding: 0 0.75rem;
+      font-family: var(--mono);
+      font-size: 0.72rem;
+      letter-spacing: 0.06em;
+      cursor: pointer;
+    }
+
+    .donate-copy:hover {
+      color: var(--text);
+      border-color: rgba(255, 255, 255, 0.18);
+    }
+
+    .donate-explorer {
+      font-family: var(--mono);
+      font-size: 0.75rem;
+      color: var(--muted);
+      text-decoration: none;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .donate-explorer:hover {
+      color: var(--text);
+    }
+
+    .donate-note {
+      margin-top: 0.85rem;
+      color: var(--muted);
+      font-size: 0.82rem;
+      letter-spacing: -0.01em;
+      max-width: 40rem;
+    }
+
+    .site-footer {
+      padding: 2rem 0 3rem;
+      color: var(--muted);
+      font-family: var(--mono);
+      font-size: 0.75rem;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .vault pre {
+        animation: none;
+      }
+
+      .pill {
+        transition: none;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="grain" aria-hidden="true"></div>
+
+  <header class="site-header">
+    <div class="wrap inner">
+      <a class="brand" href="#top">FIREWALL</a>
+      <nav class="nav" aria-label="Primary">
+        <a class="pill" href="#demo">Watch the demo</a>
+        <a class="pill is-solid" id="nav-code" href="#">View code</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="top">
+    <section class="section hero" aria-labelledby="hero-title">
+      <div class="wrap hero-grid">
+        <div>
+          <p class="label">FIREWALL · VIENNA 2026</p>
+          <h1 class="headline" id="hero-title">
+            <span class="hi">Same code. Same attack.</span><br />
+            <span class="lo">One has a firewall.</span>
+          </h1>
+          <p class="lede">
+            A defensive tool for smart contract developers: AI writes safety tests,
+            Foundry proves the bug, AI picks a protection rule, and the same test proves the fix.
+          </p>
+          <div class="actions">
+            <a class="pill is-solid" href="#demo">Watch the demo</a>
+            <a class="pill" id="hero-code" href="#">View code</a>
+          </div>
+        </div>
+        <div>
+          <div class="vault" aria-hidden="true">
+            <pre id="vault-art"></pre>
+          </div>
+          <div class="outcome-row">
+            <span class="tag drained">DRAINED</span>
+            <span class="tag blocked">BLOCKED</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="demo" aria-labelledby="demo-title">
+      <div class="wrap">
+        <p class="label">LIVE · AVALANCHE FUJI</p>
+        <h2 class="headline" id="demo-title">
+          <span class="hi">Watch the</span>
+          <span class="lo">demo.</span>
+        </h2>
+        <div class="demo-slot" id="demo-slot" hidden>
+          <video id="demo-video" controls playsinline preload="metadata">
+            <source src="./assets/demo.mp4" type="video/mp4" />
+          </video>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="replay" aria-labelledby="replay-title">
+      <div class="wrap">
+        <p class="label">REPLAY · FUJI</p>
+        <h2 class="headline" id="replay-title">
+          <span class="hi">Two banks.</span>
+          <span class="lo">One outcome each.</span>
+        </h2>
+        <p class="lede">Replay of a real run on Avalanche Fuji.</p>
+        <div class="banks-grid" id="banks">
+          <article class="card bank" aria-label="Without firewall">
+            <p class="bank-kicker">Without firewall</p>
+            <p class="bank-balance" aria-live="polite">
+              <span data-balance="left">0.05</span><span class="unit">AVAX</span>
+            </p>
+            <div class="bank-foot">
+              <span class="tag drained" data-end="left" hidden>DRAINED</span>
+              <a
+                class="explorer"
+                id="explorer-left"
+                href="#"
+                target="_blank"
+                rel="noopener noreferrer"
+                hidden
+                >Fuji explorer</a
+              >
+            </div>
+          </article>
+          <article class="card bank" aria-label="With firewall">
+            <p class="bank-kicker">With firewall</p>
+            <p class="bank-balance" aria-live="polite">
+              <span data-balance="right">0.05</span><span class="unit">AVAX</span>
+            </p>
+            <div class="bank-foot">
+              <span class="tag blocked" data-end="right" hidden>BLOCKED</span>
+              <a
+                class="explorer"
+                id="explorer-right"
+                href="#"
+                target="_blank"
+                rel="noopener noreferrer"
+                hidden
+                >Fuji explorer</a
+              >
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="how" aria-labelledby="how-title">
+      <div class="wrap">
+        <p class="label">HOW IT WORKS</p>
+        <h2 class="headline" id="how-title">
+          <span class="hi">AI finds the bug.</span><br />
+          <span class="lo">Then proves the fix.</span>
+        </h2>
+        <div class="card flow-card">
+          <div class="flow-row">
+            <div class="flow-left">
+              <span class="icon-box" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h10M4 17h14"/></svg>
+              </span>
+              Reads contract
+            </div>
+            <span class="flow-val">GROK</span>
+          </div>
+          <div class="flow-row">
+            <div class="flow-left">
+              <span class="icon-box" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><path d="M5 19V5h9l5 5v9H5z"/><path d="M14 5v5h5"/></svg>
+              </span>
+              Writes test
+            </div>
+            <span class="flow-val">GROK</span>
+          </div>
+          <div class="flow-row">
+            <div class="flow-left">
+              <span class="icon-box" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="M16 16l4 4"/></svg>
+              </span>
+              Finds bug
+            </div>
+            <span class="flow-val">FOUNDRY</span>
+          </div>
+          <div class="flow-row">
+            <div class="flow-left">
+              <span class="icon-box" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><path d="M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7l8-4z"/></svg>
+              </span>
+              Picks rule
+            </div>
+            <span class="flow-val">GROK</span>
+          </div>
+          <div class="flow-row">
+            <div class="flow-left">
+              <span class="icon-box" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><path d="M5 12l4 4L19 6"/></svg>
+              </span>
+              Proves it
+            </div>
+            <span class="flow-val">FOUNDRY</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="rules" aria-labelledby="rules-title">
+      <div class="wrap">
+        <p class="label">RULES</p>
+        <h2 class="headline" id="rules-title">
+          <span class="hi">Five rules.</span>
+          <span class="lo">Admin only.</span>
+        </h2>
+        <ul class="rules-list">
+          <li class="card rule-item">
+            <p class="rule-name">NO_REENTRANCY</p>
+            <p class="rule-copy">
+              Enable it with no extra parameters; it has nothing to configure beyond on or off.
+            </p>
+          </li>
+          <li class="card rule-item">
+            <p class="rule-name">MAX_OUTFLOW_PER_TX</p>
+            <p class="rule-copy">
+              Sets a cap in wei on how much can leave the contract in a single transaction.
+            </p>
+          </li>
+          <li class="card rule-item">
+            <p class="rule-name">MAX_OUTFLOW_PER_WINDOW</p>
+            <p class="rule-copy">
+              Sets an outflow cap and a tumbling window length; a new window starts on the first counted call and again once the window seconds have passed.
+            </p>
+          </li>
+          <li class="card rule-item">
+            <p class="rule-name">CALLER_OUTFLOW_LIMIT</p>
+            <p class="rule-copy">
+              Records every caller’s deposits and attributed outflow even while the rule is off, so an honest user who deposited earlier can still withdraw after the admin enables it.
+            </p>
+          </li>
+          <li class="card rule-item">
+            <p class="rule-name">RESTRICTED_FUNCTION</p>
+            <p class="rule-copy">
+              Limits one function selector to a non-empty allow-list of addresses; each selector keeps its own list.
+            </p>
+          </li>
+        </ul>
+      </div>
+    </section>
+
+    <section class="section" id="results" aria-labelledby="results-title">
+      <div class="wrap">
+        <p class="label">RESULTS · OUR OWN TEST CONTRACTS</p>
+        <h2 class="headline" id="results-title">
+          <span class="hi">Measured on</span>
+          <span class="lo">our samples.</span>
+        </h2>
+        <div class="stats-grid">
+          <div class="card stat-card">
+            <div class="stat-value" id="stat-found">—</div>
+            <div class="stat-label">found</div>
+          </div>
+          <div class="card stat-card">
+            <div class="stat-value" id="stat-protected">—</div>
+            <div class="stat-label">really protected</div>
+          </div>
+          <div class="card stat-card">
+            <div class="stat-value" id="stat-false">—</div>
+            <div class="stat-label">false alarms</div>
+          </div>
+        </div>
+        <p class="caption">Our own test contracts.</p>
+      </div>
+    </section>
+
+    <section class="section" id="limits" aria-labelledby="limits-title">
+      <div class="wrap">
+        <p class="label">HONEST LIMITS</p>
+        <h2 class="headline" id="limits-title">
+          <span class="hi">What it does</span>
+          <span class="lo">not claim.</span>
+        </h2>
+        <ul class="card limits">
+          <li>Works for new or upgradeable contracts that use initialize(), not a constructor.</li>
+          <li>Does not stop every attack — only the rules that fit the property Foundry proved.</li>
+          <li>Testnet prototype on Avalanche Fuji.</li>
+          <li>Not audited.</li>
+        </ul>
+      </div>
+    </section>
+
+    <section class="section" id="team" aria-labelledby="team-title">
+      <div class="wrap">
+        <p class="label">NEXT</p>
+        <h2 class="headline" id="team-title">
+          <span class="hi">For teams that ship</span><br />
+          <span class="lo">without an audit.</span>
+        </h2>
+        <div class="team-meta">
+          <div class="brand-line">FIREWALL</div>
+          <div class="team-line" id="team-line"></div>
+          <div class="repo-line" id="repo-line"><a href="#">TODO</a></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <aside class="donate wrap" id="donate" hidden>
+    <div class="card donate-card">
+      <p class="donate-label" id="donate-label">Support the project</p>
+      <p class="donate-address" id="donate-address"></p>
+      <div class="donate-actions">
+        <button type="button" class="donate-copy" id="donate-copy">Copy address</button>
+        <a
+          class="donate-explorer"
+          id="donate-explorer"
+          href="#"
+          target="_blank"
+          rel="noopener noreferrer"
+        >View on explorer</a>
+      </div>
+      <p class="donate-note">Built by four students in Vienna. Donations in AVAX on Avalanche C-Chain only. Other networks may lose your funds.</p>
+    </div>
+  </aside>
+
+  <footer class="site-footer">
+    <div class="wrap">FIREWALL · static product page</div>
+  </footer>
+
+  <script>
+    /* —— Editable constants —— */
+    const REPO_URL = "https://github.com/Nico23nexon/Hackathon_2026";
+    const TEAM_NAMES = ["TODO", "TODO", "TODO", "TODO"];
+    const FOUND = "7 / 8";
+    const REALLY_PROTECTED = "4 / 8";
+    const FALSE_ALARMS = "0 / 4";
+    const EXPLORER_LEFT = "";
+    const EXPLORER_RIGHT = "";
+    const DONATE_ADDRESS = "";
+
+    const VAULT_FRAMES = [
+`╔══════════════════════╗
+║                      ║
+║   ┌──────────────┐   ║
+║   │   ·······    │   ║
+║   │  ·  ○○○  ·   │   ║
+║   │  ·   │   ·   │   ║
+║   │  ·   ●   ·   │   ║
+║   │   ·······    │   ║
+║   └──────────────┘   ║
+║                      ║
+╚══════════════════════╝`,
+`╔══════════════════════╗
+║                      ║
+║   ┌──────────────┐   ║
+║   │   ·······    │   ║
+║   │  ·  ○○○  ·   │   ║
+║   │  ·   │   ·   │   ║
+║   │  ·  (●)  ·   │   ║
+║   │   ·······    │   ║
+║   └──────────────┘   ║
+║                      ║
+╚══════════════════════╝`,
+`╔══════════════════════╗
+║                      ║
+║   ┌──────────── ┐    ║
+║   │   ·······  /     ║
+║   │  ·  ○○○  ·/      ║
+║   │  ·   │   /       ║
+║   │  ·   ●  /        ║
+║   │   ·····/         ║
+║   └───────/          ║
+║                      ║
+╚══════════════════════╝`,
+`╔══════════════════════╗
+║                      ║
+║   ┌──────────────┐   ║
+║   │   ·······    │   ║
+║   │  ·  ○○○  ·   │   ║
+║   │  ·   │   ·   │   ║
+║   │  ·   ●   ·   │   ║
+║   │   ·······    │   ║
+║   └──────────────┘   ║
+║                      ║
+╚══════════════════════╝`
+    ];
+
+    function isFilled(value) {
+      return typeof value === "string" && value.trim() !== "" && value !== "TODO";
+    }
+
+    function setupLinks() {
+      const codeLinks = [document.getElementById("nav-code"), document.getElementById("hero-code")];
+      const repo = document.querySelector("#repo-line a");
+      codeLinks.forEach((link) => {
+        if (!link) return;
+        if (isFilled(REPO_URL)) {
+          link.href = REPO_URL;
+          link.target = "_blank";
+          link.rel = "noopener noreferrer";
+        } else {
+          link.href = "#team";
+        }
+      });
+      document.getElementById("team-line").textContent = TEAM_NAMES.join(" · ");
+      if (isFilled(REPO_URL)) {
+        repo.href = REPO_URL;
+        repo.textContent = REPO_URL.replace(/^https?:\/\//, "");
+        repo.target = "_blank";
+        repo.rel = "noopener noreferrer";
+      } else {
+        repo.href = "#";
+        repo.textContent = "TODO";
+      }
+    }
+
+    function setupResults() {
+      document.getElementById("stat-found").textContent = FOUND;
+      document.getElementById("stat-protected").textContent = REALLY_PROTECTED;
+      document.getElementById("stat-false").textContent = FALSE_ALARMS;
+    }
+
+    function isDonateAddress(value) {
+      return typeof value === "string" && /^0x[0-9a-fA-F]{40}$/.test(value);
+    }
+
+    function fallbackCopy(value) {
+      const field = document.createElement("textarea");
+      field.value = value;
+      field.setAttribute("readonly", "");
+      field.style.position = "fixed";
+      field.style.left = "-9999px";
+      document.body.appendChild(field);
+      field.select();
+      let ok = false;
+      try {
+        ok = document.execCommand("copy");
+      } catch {
+        ok = false;
+      }
+      field.remove();
+      return ok;
+    }
+
+    function setupDonate() {
+      const block = document.getElementById("donate");
+      const addressEl = document.getElementById("donate-address");
+      const copyBtn = document.getElementById("donate-copy");
+      const explorer = document.getElementById("donate-explorer");
+      if (!isDonateAddress(DONATE_ADDRESS)) {
+        block.hidden = true;
+        return;
+      }
+      addressEl.textContent = DONATE_ADDRESS;
+      explorer.href = "https://snowtrace.io/address/" + DONATE_ADDRESS;
+      block.hidden = false;
+
+      let copyTimer = 0;
+      copyBtn.addEventListener("click", () => {
+        const revert = () => {
+          copyBtn.textContent = "Copy address";
+        };
+        const done = () => {
+          copyBtn.textContent = "Copied";
+          window.clearTimeout(copyTimer);
+          copyTimer = window.setTimeout(revert, 1600);
+        };
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(DONATE_ADDRESS).then(done).catch(() => {
+            if (fallbackCopy(DONATE_ADDRESS)) done();
+            else revert();
+          });
+        } else if (fallbackCopy(DONATE_ADDRESS)) {
+          done();
+        } else {
+          revert();
+        }
+      });
+    }
+
+    function setupExplorers() {
+      const left = document.getElementById("explorer-left");
+      const right = document.getElementById("explorer-right");
+      if (isFilled(EXPLORER_LEFT)) {
+        left.hidden = false;
+        left.href = EXPLORER_LEFT;
+      }
+      if (isFilled(EXPLORER_RIGHT)) {
+        right.hidden = false;
+        right.href = EXPLORER_RIGHT;
+      }
+    }
+
+    function setupDemoVideo() {
+      const section = document.getElementById("demo");
+      const slot = document.getElementById("demo-slot");
+      const video = document.getElementById("demo-video");
+      const watchLinks = document.querySelectorAll('a[href="#demo"]');
+
+      function showVideo() {
+        section.hidden = false;
+        slot.hidden = false;
+        watchLinks.forEach((link) => {
+          link.href = "#demo";
+        });
+      }
+
+      function hideVideo() {
+        section.hidden = true;
+        slot.hidden = true;
+        watchLinks.forEach((link) => {
+          link.href = "#replay";
+        });
+      }
+
+      hideVideo();
+      video.addEventListener("loadeddata", showVideo, { once: true });
+      video.addEventListener("error", hideVideo, { once: true });
+      video.querySelector("source").addEventListener("error", hideVideo, { once: true });
+      video.load();
+    }
+
+    function startVault() {
+      const art = document.getElementById("vault-art");
+      const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      let frame = 0;
+      art.textContent = VAULT_FRAMES[0];
+      if (reduce) return;
+      window.setInterval(() => {
+        frame = (frame + 1) % VAULT_FRAMES.length;
+        art.textContent = VAULT_FRAMES[frame];
+      }, 2200);
+    }
+
+    function formatAvax(value) {
+      return value.toFixed(2);
+    }
+
+    function runBankReplay() {
+      const leftEl = document.querySelector('[data-balance="left"]');
+      const rightEl = document.querySelector('[data-balance="right"]');
+      const leftEnd = document.querySelector('[data-end="left"]');
+      const rightEnd = document.querySelector('[data-end="right"]');
+      const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+      function finish() {
+        leftEl.textContent = formatAvax(0);
+        rightEl.textContent = formatAvax(0.05);
+        leftEnd.hidden = false;
+        rightEnd.hidden = false;
+      }
+
+      if (reduce) {
+        finish();
+        return;
+      }
+
+      const start = performance.now();
+      const duration = 1400;
+      function tick(now) {
+        const t = Math.min(1, (now - start) / duration);
+        const eased = 1 - Math.pow(1 - t, 3);
+        leftEl.textContent = formatAvax(0.05 * (1 - eased));
+        rightEl.textContent = formatAvax(0.05);
+        if (t < 1) {
+          requestAnimationFrame(tick);
+        } else {
+          finish();
+        }
+      }
+      requestAnimationFrame(tick);
+    }
+
+    function setupBanks() {
+      const root = document.getElementById("banks");
+      let played = false;
+      const observer = new IntersectionObserver(
+        (entries) => {
+          entries.forEach((entry) => {
+            if (!entry.isIntersecting || played) return;
+            played = true;
+            observer.disconnect();
+            runBankReplay();
+          });
+        },
+        { threshold: 0.45 },
+      );
+      observer.observe(root);
+    }
+
+    setupLinks();
+    setupResults();
+    setupDonate();
+    setupExplorers();
+    setupDemoVideo();
+    startVault();
+    setupBanks();
+  </script>
+</body>
+</html>
