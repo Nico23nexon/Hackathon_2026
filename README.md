@@ -6,7 +6,7 @@
 
 Drainproof finds bugs in smart contracts, proves them, and blocks the attack. It is a defensive tool for developers who check their own contracts before and after they ship.
 
-[Watch the 46 second demo](site/assets/demo.mp4) · [Drained on Fuji](https://testnet.snowtrace.io/tx/0x031f17fa782dde78f59fecb6bdd3d16a67957e3ac12cf5cec48f83630e9132e2) · [Blocked on Fuji](https://testnet.snowtrace.io/tx/0xb15088110caa0aac17c5444b70c7ebb911bec1e1b9624e514c4edaf26bdd8487)
+[Watch the 39 second demo](site/assets/demo.mp4) · [Drained on Fuji](https://testnet.snowtrace.io/tx/0x35ab31f193020e1006acb9874028106cd984fb98ce426692aa52ac6dd25b67ca) · [Blocked on Fuji](https://testnet.snowtrace.io/tx/0x1df4dbe06597b04deecaeff4e209dcdd454448ac74bdcfa84afb6d99f8394fbb)
 
 Built at the Grok Build Hackathon Vienna on 18 December 2026.
 
