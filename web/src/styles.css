@@ -804,3 +804,167 @@ body {
 .feed-message {
   color: #c9c9c9;
 }
+
+/* How it works */
+.info-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2vh 2vw;
+  background: rgba(0, 0, 0, 0.72);
+}
+
+.info {
+  width: min(76rem, 100%);
+  max-height: 96vh;
+  overflow: auto;
+  padding: clamp(1rem, 2.6vh, 2rem) clamp(1rem, 2.2vw, 2.2rem);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+}
+
+.info h2,
+.info h3,
+.info p {
+  margin: 0;
+  font-weight: 400;
+}
+
+.info-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.info h2 {
+  font-size: clamp(1.4rem, 3.8vh, 2.3rem);
+  line-height: 1.12;
+}
+
+.info h2 span,
+.info-steps p,
+.info-attack p,
+.info-limits {
+  color: var(--muted);
+}
+
+.info-steps {
+  list-style: none;
+  margin: 2.2vh 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.8rem;
+}
+
+.info-steps li,
+.info-attack {
+  padding: 0.9rem 1rem;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+.info-steps svg {
+  display: block;
+  width: 100%;
+  max-height: 17vh;
+}
+
+.info h3 {
+  margin: 0.5rem 0 0.25rem;
+  font-size: 1.15rem;
+}
+
+.info-steps p,
+.info-attack p {
+  font-size: 1rem;
+  line-height: 1.38;
+}
+
+.info-attack {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  align-items: center;
+  gap: 1.6rem;
+}
+
+.info-attack svg {
+  width: 100%;
+  max-height: 22vh;
+}
+
+.info-limits {
+  padding-top: 1.6vh;
+  font-size: 0.9rem;
+  line-height: 1.4;
+}
+
+.info svg path,
+.info svg rect {
+  fill: none;
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.info svg .p-card { stroke: var(--muted); }
+.info svg .p-line { stroke: var(--muted); }
+.info svg .p-amber { stroke: var(--active); }
+.info svg .p-blue { stroke: var(--running); }
+.info svg .p-red { stroke: var(--drained); }
+.info svg .p-green { stroke: var(--blocked); }
+.info svg .p-picked,
+.info svg .p-shield,
+.info svg .p-greenbox,
+.info svg .p-wall { stroke: var(--blocked); fill: rgba(112, 224, 133, 0.16); }
+.info svg .p-redbox { stroke: var(--drained); fill: rgba(235, 77, 61, 0.16); }
+.info svg text { text-anchor: middle; font-family: var(--mono); letter-spacing: 0; }
+.info svg .p-text { font-size: 22px; }
+.info svg .p-small { font-size: 12px; }
+.info svg .p-plain { fill: var(--text); }
+.info svg .p-amber-text { fill: var(--active); }
+.info svg .p-red-text { fill: var(--drained); }
+.info svg .p-green-text { fill: var(--blocked); }
+
+@media (max-width: 900px) {
+  .info-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .info-attack { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* Light mode */
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f4f4f1;
+  --card: #ffffff;
+  --border: rgba(0, 0, 0, 0.16);
+  --hairline: rgba(0, 0, 0, 0.1);
+  --text: #161618;
+  --muted: #5d5d61;
+  --drained: #c62f20;
+  --blocked: #14793a;
+  --active: #8f5a00;
+  --running: #1d5fc4;
+  --passed: #28704a;
+}
+
+[data-theme="light"] .run:hover:not(:disabled) { background: #000; border-color: #000; }
+[data-theme="light"] .run:disabled { background: #8a8a8e; border-color: #8a8a8e; color: #fff; }
+[data-theme="light"] .run-quiet:hover:not(:disabled),
+[data-theme="light"] .feed-toggle:hover:not(:disabled),
+[data-theme="light"] .example-btn:hover:not(:disabled),
+[data-theme="light"] .jump-latest:hover { border-color: rgba(0, 0, 0, 0.45); }
+[data-theme="light"] .progress-step { color: #77777b; }
+[data-theme="light"] .progress-step.progress-on { color: var(--passed); }
+[data-theme="light"] .progress-step.progress-active { color: var(--active); }
+[data-theme="light"] .feed-message { color: #333336; }
+[data-theme="light"] .contract-source { background: #fafaf8; }
+[data-theme="light"] .bank-unprotected .bank-kicker { color: #a33428; }
+[data-theme="light"] .bank-protected .bank-kicker { color: #1c6b38; }
+[data-theme="light"] .bank-is-drained { background: #fde8e5; }
+[data-theme="light"] .bank-is-blocked { background: #e2f5e6; }

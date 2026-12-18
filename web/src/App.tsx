@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { banksFromEvents, type BankBalances, type BankView } from "./banks.js";
 import { contractResultFromRun, contractResultLabel } from "./contract-result.js";
+import { HowItWorks } from "./HowItWorks.js";
 import { explorerTxUrl, formatAvax, formatTime } from "./format.js";
 import { CONTRACT_EXAMPLES } from "./examples.js";
 import type { DemoRunEvent } from "./run-event.js";
@@ -14,6 +15,16 @@ const MAX_SOURCE_CHARS = 100_000;
 
 function prefersReducedMotion(): boolean {
   return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
+type Theme = "dark" | "light";
+
+function readTheme(): Theme {
+  try {
+    return window.localStorage.getItem("theme") === "light" ? "light" : "dark";
+  } catch {
+    return "dark";
+  }
 }
 
 function isTypingTarget(target: EventTarget | null): boolean {
@@ -41,6 +52,18 @@ export function App() {
   const [feedExpanded, setFeedExpanded] = useState(true);
   const [panelOpen, setPanelOpen] = useState(false);
   const [source, setSource] = useState("");
+  const [infoOpen, setInfoOpen] = useState(false);
+  const [theme, setTheme] = useState<Theme>(readTheme);
+  const closeInfo = useCallback(() => setInfoOpen(false), []);
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    try {
+      window.localStorage.setItem("theme", theme);
+    } catch {
+      // The theme still applies to this page when storage is unavailable.
+    }
+  }, [theme]);
 
   const hasSeedBalances = seed.unprotectedWei !== null && seed.protectedWei !== null;
   const hasLoadedBalances = loaded.unprotectedWei !== null && loaded.protectedWei !== null;
@@ -100,6 +123,16 @@ export function App() {
       <header className="top">
         <p className="wordmark">FIREWALL</p>
         <div className="top-actions">
+          <button type="button" className="run-quiet" onClick={() => setInfoOpen(true)}>
+            How it works
+          </button>
+          <button
+            type="button"
+            className="run-quiet"
+            onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
+          >
+            {theme === "dark" ? "Light mode" : "Dark mode"}
+          </button>
           <button
             type="button"
             className="run-quiet"
@@ -158,6 +191,7 @@ export function App() {
         canExpand={!panelOpen}
         onExpanded={setFeedExpanded}
       />
+      {infoOpen ? <HowItWorks onClose={closeInfo} /> : null}
     </main>
   );
 }
