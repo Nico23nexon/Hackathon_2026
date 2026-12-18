@@ -50,7 +50,7 @@ export const RULES_OUTPUT_SCHEMA: JsonSchema = {
           ruleVariant("MAX_OUTFLOW_PER_TX", { maxWei: weiAmount }),
           ruleVariant("MAX_OUTFLOW_PER_WINDOW", {
             maxWei: weiAmount,
-            windowSeconds: { type: "integer", minimum: 1 },
+            windowSeconds: { type: "integer", minimum: 1, maximum: 31_536_000 },
           }),
           ruleVariant("CALLER_OUTFLOW_LIMIT"),
           ruleVariant("RESTRICTED_FUNCTION", {

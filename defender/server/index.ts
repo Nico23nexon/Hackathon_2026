@@ -13,6 +13,8 @@ if (existsSync(ROOT_ENV_PATH) && typeof process.loadEnvFile === "function") {
 
 async function main(): Promise<void> {
   const port = Number(process.env.PORT ?? 8787);
+  // Bind loopback by default so LAN clients cannot hit /runs or /demo/reset.
+  const hostname = process.env.HOST?.trim() || "127.0.0.1";
   const agents = await loadServerAgents();
   const demo = loadDemoController();
   const app = createApp(agents.writeProperties, agents.pickRules, {
@@ -20,10 +22,12 @@ async function main(): Promise<void> {
     demo,
   });
 
-  serve({ fetch: app.fetch, port }, (info) => {
+  serve({ fetch: app.fetch, port, hostname }, (info) => {
     const agentMode = agents.isMock ? "MOCK fallback agents" : "tester Grok agents";
     const demoMode = demo === null ? "demo off" : demo.local ? "local anvil demo" : "Fuji live demo";
-    console.log(`defender server listening on http://127.0.0.1:${info.port} (${agentMode}, ${demoMode})`);
+    console.log(
+      `defender server listening on http://${hostname}:${info.port} (${agentMode}, ${demoMode})`,
+    );
   });
 }
 

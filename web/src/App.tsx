@@ -145,7 +145,7 @@ function EndState({ bank }: { bank: BankView }) {
 
 function ExplorerLink({ txHash }: { txHash: string }) {
   return (
-    <a className="explorer" href={explorerTxUrl(txHash)} target="_blank" rel="noreferrer">
+    <a className="explorer" href={explorerTxUrl(txHash)} target="_blank" rel="noopener noreferrer">
       Fuji explorer
     </a>
   );

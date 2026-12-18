@@ -1,6 +1,19 @@
 import { z } from "zod";
+import { MAX_UINT256_DECIMAL, MAX_WINDOW_SECONDS } from "./limits.js";
 
-const weiAmount = z.string().regex(/^[0-9]+$/, "wei amount must be a decimal integer string");
+const weiAmount = z
+  .string()
+  .regex(/^[0-9]+$/, "wei amount must be a decimal integer string")
+  .refine(
+    (value) => {
+      try {
+        return BigInt(value) <= BigInt(MAX_UINT256_DECIMAL);
+      } catch {
+        return false;
+      }
+    },
+    { message: "wei amount must fit in uint256" },
+  );
 const address = z.string().regex(/^0x[0-9a-fA-F]{40}$/, "address must be 0x plus 40 hex chars");
 const selector = z.string().regex(/^0x[0-9a-fA-F]{8}$/, "selector must be 0x plus 8 hex chars");
 
@@ -16,7 +29,7 @@ export const MaxOutflowPerTxRuleSchema = z.object({
 export const MaxOutflowPerWindowRuleSchema = z.object({
   type: z.literal("MAX_OUTFLOW_PER_WINDOW"),
   maxWei: weiAmount,
-  windowSeconds: z.number().int().positive(),
+  windowSeconds: z.number().int().positive().max(MAX_WINDOW_SECONDS),
 });
 
 export const CallerOutflowLimitRuleSchema = z.object({

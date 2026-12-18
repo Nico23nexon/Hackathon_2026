@@ -18,10 +18,26 @@ async function runSampleStream(isMockAgents: boolean): Promise<RunEvent[]> {
   assert.equal(sseRes.status, 200);
   const rawSse = await sseRes.text();
 
-  return rawSse
-    .split(/\r?\n/)
-    .filter((line) => line.startsWith("data:"))
-    .map((line) => RunEventSchema.parse(JSON.parse(line.slice(5).trim())));
+  const events: RunEvent[] = [];
+  let eventName = "message";
+  let sawDone = false;
+  for (const line of rawSse.split(/\r?\n/)) {
+    if (line.startsWith("event:")) {
+      eventName = line.slice(6).trim();
+      continue;
+    }
+    if (!line.startsWith("data:")) continue;
+    const payload = line.slice(5).trim();
+    if (eventName === "done") {
+      sawDone = true;
+      eventName = "message";
+      continue;
+    }
+    events.push(RunEventSchema.parse(JSON.parse(payload)));
+    eventName = "message";
+  }
+  assert.equal(sawDone, true, "SSE stream must end with event: done");
+  return events;
 }
 
 async function main(): Promise<void> {
@@ -131,10 +147,22 @@ async function main(): Promise<void> {
   assert.equal(startT.status, 202);
   const { runId: timeoutRunId } = (await startT.json()) as { runId: string };
   const rawTimeoutSse = await (await timeoutApp.request(`/runs/${timeoutRunId}/events`)).text();
-  const timeoutEvents = rawTimeoutSse
-    .split(/\r?\n/)
-    .filter((l) => l.startsWith("data:"))
-    .map((l) => RunEventSchema.parse(JSON.parse(l.slice(5).trim())));
+  const timeoutEvents: RunEvent[] = [];
+  let timeoutEventName = "message";
+  for (const line of rawTimeoutSse.split(/\r?\n/)) {
+    if (line.startsWith("event:")) {
+      timeoutEventName = line.slice(6).trim();
+      continue;
+    }
+    if (!line.startsWith("data:")) continue;
+    const payload = line.slice(5).trim();
+    if (timeoutEventName === "done") {
+      timeoutEventName = "message";
+      continue;
+    }
+    timeoutEvents.push(RunEventSchema.parse(JSON.parse(payload)));
+    timeoutEventName = "message";
+  }
   assert.equal(demoRanOnTimeout, true);
   assert.ok(timeoutEvents.some((e) => e.message.includes("did not finish within")));
   assert.ok(timeoutEvents.some((e) => e.step === "live_attack" && e.status === "blocked"));

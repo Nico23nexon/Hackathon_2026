@@ -17,6 +17,8 @@ export type ProofEvent = Omit<RunEvent, "runId" | "time">;
 export interface ProveOptions {
   normalFindings?: Finding[];
   onEvent?: (event: ProofEvent) => void;
+  /** Cancels pending LLM waits and forge child processes. */
+  signal?: AbortSignal;
 }
 
 const MAX_ATTEMPTS = 4;
@@ -99,6 +101,15 @@ function formatFeedback(
  * Runs the plain baseline and up to 4 protected proof attempts against FirewallProxy.
  * Emits `step` events before each slow LLM or Foundry call so live UIs stay responsive.
  */
+
+function assertNotAborted(signal?: AbortSignal): void {
+  if (signal?.aborted) {
+    const err = new Error("proof aborted");
+    err.name = "AbortError";
+    throw err;
+  }
+}
+
 export async function prove(
   source: string,
   writeProperties: WriteProperties,
@@ -106,9 +117,11 @@ export async function prove(
   options?: ProveOptions,
 ): Promise<ProofResult> {
   const emit = options?.onEvent ?? (() => {});
+  const signal = options?.signal;
   const extraNormals =
     options?.normalFindings !== undefined ? FindingSchema.array().parse(options.normalFindings) : [];
 
+  assertNotAborted(signal);
   emit({ agent: "tester", status: "running", step: "read_contract", message: "Reading contract source" });
   emit({ agent: "tester", status: "running", step: "write_test", message: "Writing safety property tests" });
   let findings = FindingSchema.array().parse(await writeProperties(source));
@@ -128,6 +141,7 @@ export async function prove(
   let feedback: string | undefined;
 
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+    assertNotAborted(signal);
     const allFindings = mergeFindings(findings, extraNormals);
     const problem = findTestProblems(allFindings);
     if (problem !== undefined) {
@@ -163,6 +177,7 @@ export async function prove(
             testSource: f.testSource!,
             findingId: f.id,
             property: f.property,
+            ...(signal !== undefined ? { signal } : {}),
           }),
         ),
       );
@@ -199,6 +214,7 @@ export async function prove(
             step: "write_test",
             message: `attempt ${attempt}: rewriting tests after compile/sandbox error`,
           });
+          assertNotAborted(signal);
           findings = FindingSchema.array().parse(await writeProperties(source, feedback));
         }
         continue;
@@ -241,6 +257,7 @@ export async function prove(
     }
 
     protectedAttempts += 1;
+    assertNotAborted(signal);
     emit({
       agent: "tester",
       status: "running",
@@ -285,6 +302,7 @@ export async function prove(
           findingId: f.id,
           property: f.property,
           rules,
+          ...(signal !== undefined ? { signal } : {}),
         }),
       ),
     );
@@ -314,7 +332,7 @@ export async function prove(
     if (propertiesHold && normalUseWorks) {
       return ProofResultSchema.parse({
         passed: true,
-        attempts: attempt,
+        attempts: protectedAttempts,
         propertiesHold: true,
         normalUseWorks: true,
         rules,
@@ -330,6 +348,7 @@ export async function prove(
         step: "write_test",
         message: `attempt ${attempt}: rewriting tests after protected compile/sandbox error`,
       });
+      assertNotAborted(signal);
       findings = FindingSchema.array().parse(await writeProperties(source, feedback));
       baselineRan = false;
     }
@@ -337,7 +356,7 @@ export async function prove(
 
   return ProofResultSchema.parse({
     passed: false,
-    attempts: MAX_ATTEMPTS,
+    attempts: protectedAttempts,
     propertiesHold: lastPropertiesHold,
     normalUseWorks: lastNormalUseWorks,
     rules: lastRules,

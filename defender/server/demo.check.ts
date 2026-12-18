@@ -123,10 +123,23 @@ async function readRunEvents(app: ReturnType<typeof createApp>, runId: string): 
   const sseRes = await app.request(`/runs/${runId}/events`);
   assert.equal(sseRes.status, 200);
   const rawSse = await sseRes.text();
-  return rawSse
-    .split(/\r?\n/)
-    .filter((line) => line.startsWith("data:"))
-    .map((line) => RunEventSchema.parse(JSON.parse(line.slice(5).trim())));
+  const events: RunEvent[] = [];
+  let eventName = "message";
+  for (const line of rawSse.split(/\r?\n/)) {
+    if (line.startsWith("event:")) {
+      eventName = line.slice(6).trim();
+      continue;
+    }
+    if (!line.startsWith("data:")) continue;
+    const payload = line.slice(5).trim();
+    if (eventName === "done") {
+      eventName = "message";
+      continue;
+    }
+    events.push(RunEventSchema.parse(JSON.parse(payload)));
+    eventName = "message";
+  }
+  return events;
 }
 
 async function runDemo(demo: DemoController): Promise<{ events: RunEvent[]; result: DemoRunResult }> {
