@@ -15,6 +15,22 @@ contract InitBomb {
     }
 }
 
+/// @dev Implementation that tries to skip the firewall by self-calling the
+///      static view entry from a mutable forwarded call.
+contract SelfCallStaticDelegate {
+    uint256 public value;
+
+    function initialize() external {}
+
+    function skipRules(bytes calldata data) external {
+        FirewallProxy(payable(address(this))).firewallStaticDelegate(data);
+    }
+
+    function setValue(uint256 newValue) external {
+        value = newValue;
+    }
+}
+
 /// @notice Local regression tests for SampleBank behind FirewallProxy.
 contract FirewallRegressionTest is Test {
     uint256 internal constant HONEST_DEPOSIT = 10 ether;
@@ -147,6 +163,31 @@ contract FirewallRegressionTest is Test {
         bytes memory initData = abi.encodeCall(InitBomb.initialize, ());
         vm.expectRevert(InitBomb.Boom.selector);
         new FirewallProxy(address(bomb), admin, initData);
+    }
+
+    function test_constructorSkipsEmptyInitData() public {
+        FirewallProxy proxy = new FirewallProxy(address(implementation), admin, "");
+        assertFalse(SampleBank(payable(address(proxy))).initialized());
+
+        vm.prank(stranger);
+        SampleBank(payable(address(proxy))).initialize();
+        assertTrue(SampleBank(payable(address(proxy))).initialized());
+    }
+
+    function test_firewallStaticDelegateRevertsInMutableContext() public {
+        SelfCallStaticDelegate impl = new SelfCallStaticDelegate();
+        bytes memory initData = abi.encodeCall(SelfCallStaticDelegate.initialize, ());
+        FirewallProxy proxy = new FirewallProxy(address(impl), admin, initData);
+
+        bytes memory data = abi.encodeCall(SelfCallStaticDelegate.setValue, (1));
+        vm.expectRevert(FirewallProxy.MutableStaticDelegate.selector);
+        SelfCallStaticDelegate(payable(address(proxy))).skipRules(data);
+
+        assertEq(SelfCallStaticDelegate(payable(address(proxy))).value(), 0);
+    }
+
+    function test_viewCallStillUsesStaticDelegate() public view {
+        assertEq(protectedBank.balances(honest), HONEST_DEPOSIT);
     }
 
     function test_strangerCannotInitializeImplementation() public {

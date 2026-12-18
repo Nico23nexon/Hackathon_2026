@@ -16,6 +16,7 @@ contract FirewallProxy {
     error InvalidImplementation();
     error InvalidAdmin();
     error UnsupportedRule(uint8 ruleType);
+    error MutableStaticDelegate();
 
     event RuleEnabledUpdated(uint8 indexed ruleType, bool enabled);
     event ImplementationUpgraded(address indexed implementation);
@@ -47,9 +48,12 @@ contract FirewallProxy {
         _setImplementation(implementation);
         _setAdmin(admin);
 
-        (bool success, bytes memory returndata) = implementation.delegatecall(initData);
-        if (!success) {
-            _revertWithData(returndata);
+        // Empty initData means the protected contract needs no initialize() call.
+        if (initData.length != 0) {
+            (bool success, bytes memory returndata) = implementation.delegatecall(initData);
+            if (!success) {
+                _revertWithData(returndata);
+            }
         }
     }
 
@@ -97,8 +101,11 @@ contract FirewallProxy {
 
     /// @dev Internal-only view entry. Callers must reach it with STATICCALL.
     ///      `msg.sender` here is this proxy, not the original account.
+    ///      A mutable self-call would skip the rule checks, so this reverts
+    ///      unless the current context is STATICCALL.
     function firewallStaticDelegate(bytes calldata data) external returns (bytes memory returndata) {
         if (msg.sender != address(this)) revert NotSelf();
+        if (_probeMutable()) revert MutableStaticDelegate();
         address impl = _implementation();
         bool success;
         (success, returndata) = impl.delegatecall(data);

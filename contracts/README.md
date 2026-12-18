@@ -10,7 +10,7 @@ Constructor:
 constructor(address implementation, address admin, bytes memory initData)
 ```
 
-The constructor stores `implementation` and `admin`, then runs `initData` with `delegatecall` and bubbles any revert. That initializes the protected contract in the same transaction, so nobody can call `initialize()` first.
+The constructor stores `implementation` and `admin`. If `initData` is empty, it skips the `delegatecall`. Otherwise it runs `initData` with `delegatecall` and bubbles any revert. That initializes the protected contract in the same transaction, so nobody can call `initialize()` first.
 
 The proxy starts with zero rules. Only the admin enables them.
 
@@ -29,7 +29,7 @@ Admin and inspection functions use the `firewall` prefix so they do not hide fun
 - `firewallProbeMutable()`
 - `firewallStaticDelegate(bytes data)`
 
-`firewallProbeMutable()` and `firewallStaticDelegate(bytes)` accept calls only from the proxy itself.
+`firewallProbeMutable()` and `firewallStaticDelegate(bytes)` accept calls only from the proxy itself. `firewallStaticDelegate(bytes)` also reverts with `MutableStaticDelegate()` when it runs in a mutable context, so a protected contract cannot self-call it and skip the rules.
 
 ## ruleType
 
@@ -47,7 +47,7 @@ A violated rule reverts with `FirewallBlocked(uint8 ruleType)`.
 
 ## View calls
 
-If the mutability probe fails, the proxy does not `delegatecall` on the mutable path. It `STATICCALL`s `firewallStaticDelegate(bytes)`, which `delegatecall`s the implementation. The EVM then rejects any state change. On that path `msg.sender` inside the implementation is the proxy, not the original caller.
+If the mutability probe fails, the proxy does not `delegatecall` on the mutable path. It `STATICCALL`s `firewallStaticDelegate(bytes)`, which `delegatecall`s the implementation. The EVM then rejects any state change. On that path `msg.sender` inside the implementation is the proxy, not the original caller. A mutable call to `firewallStaticDelegate(bytes)` reverts with `MutableStaticDelegate()`.
 
 ## SampleBank
 
