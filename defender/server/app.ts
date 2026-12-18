@@ -9,7 +9,7 @@ import { readDemoBalances, type DemoBalances, type DemoController } from "./demo
 
 const SAMPLE_BANK_NORMAL_FINDINGS = sampleBankFindings.filter((f) => f.id.startsWith("normal-"));
 const DEFAULT_AI_TIMEOUT_MS = 120_000;
-const DEFAULT_CORS_ORIGINS = ["http://localhost:5173", "http://127.0.0.1:5173"];
+const DEFAULT_CORS_ORIGINS = ["http://localhost:5173", "http://127.0.0.1:5173", "http://drainproof.test:5173"];
 const RUN_TTL_MS = 30 * 60_000;
 const MAX_RUNS = 50;
 const MAX_CUSTOM_CONCURRENT = 2;
@@ -55,7 +55,7 @@ function notifyAll(run: RunState): void {
 function clientError(err: unknown, fallback: string): string {
   const message = err instanceof Error ? err.message : String(err);
   console.error("[defender]", message);
-  if (/ENOENT|EACCES|ECONNREFUSED|private key|rpc|api\.|/i.test(message) || message.length > 180) {
+  if (/ENOENT|EACCES|ECONNREFUSED|private key|rpc|api\./i.test(message) || message.length > 180) {
     return fallback;
   }
   return message.slice(0, 180);
