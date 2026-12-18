@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { RunEventSchema, type RunEvent } from "@firewall/shared";
-import { mockPickRules, mockWriteProperties } from "./agents.js";
+import { loadServerAgents, mockPickRules, mockWriteProperties } from "./agents.js";
 import { createApp } from "./app.js";
 
 async function runSampleStream(isMockAgents: boolean): Promise<RunEvent[]> {
@@ -61,6 +61,16 @@ async function main(): Promise<void> {
   assert.ok(!realEvents[0]!.message.includes("MOCK"), `unexpected MOCK label: ${realEvents[0]!.message}`);
   assert.equal(realEvents[realEvents.length - 1]!.status, "passed");
   console.log(`ok real-agents mode omitted MOCK label (${realEvents.length} events)`);
+
+  const prevMockFlag = process.env.DEFENDER_MOCK_AGENTS;
+  delete process.env.DEFENDER_MOCK_AGENTS;
+  try {
+    const loaded = await loadServerAgents();
+    assert.equal(loaded.isMock, false, "expected tester/ Grok agents to load on main");
+    console.log("ok loadServerAgents resolved real tester/ agents");
+  } finally {
+    if (prevMockFlag !== undefined) process.env.DEFENDER_MOCK_AGENTS = prevMockFlag;
+  }
 }
 
 main().catch((err) => {

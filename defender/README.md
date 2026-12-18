@@ -153,10 +153,13 @@ curl -sN "http://127.0.0.1:8787/runs/$RUN_ID/events"
 
 ### Live Demo Mode (`POST /runs {}` & `POST /demo/reset`)
 
-When `contracts/deployments/fuji.json` (with `DEMO_OPERATOR_PRIVATE_KEY`) or `contracts/deployments/anvil-43113.local.json` (with `DEMO_ENABLED=1` or `DEMO_OPERATOR_PRIVATE_KEY`) is configured:
+The `server` script runs `tsx --env-file-if-exists=../.env server/index.ts` (and `server/index.ts` also calls `process.loadEnvFile` on the root `.env` if present). When `contracts/deployments/fuji.json` (with `DEMO_OPERATOR_PRIVATE_KEY`) or `contracts/deployments/anvil-43113.local.json` (with `DEMO_ENABLED=1` or `DEMO_OPERATOR_PRIVATE_KEY`) is configured:
 
-- `POST /runs {}` executes `DemoActor.run()` with `0.01` AVAX on both proxies using the separate operator wallet (never admin), emitting real `balanceWei`, `txHash`, and decoded `FirewallBlocked` `ruleType` over SSE.
-- `POST /runs { "source": "<solidity>" }` still runs the Foundry proof loop.
+- `POST /runs {}` runs the full story in one SSE stream: first the Foundry proof loop with `tester/` Grok agents on `SampleBank` (red unprotected → rule picked → green protected), then `DemoActor.run()` with `0.01` AVAX on both proxies.
+- Before the on-chain demo, if `zeroRulesProxy` holds less than `0.05` AVAX, the server resets it with a `0.05` AVAX deposit and emits that event first (never reporting `drained` on an empty bank).
+- Protected outcomes emit `blocked` **only** when the transaction reverted **and** `FirewallBlocked(uint8)` decoded; otherwise they emit `failed`.
+- Only one demo run or reset executes at a time (`409 Conflict` otherwise).
+- `POST /runs { "source": "<solidity>" }` runs the Foundry proof loop only.
 - `POST /demo/reset` deposits `0.05` AVAX back into `zeroRulesProxy`.
 
 Env vars: `DEMO_OPERATOR_PRIVATE_KEY`, `DEMO_DEPLOYMENTS_PATH`, `DEMO_RPC_URL`, `DEMO_ENABLED=1` (local Anvil only).
