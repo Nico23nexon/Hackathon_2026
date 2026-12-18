@@ -338,7 +338,8 @@ contract FirewallProxy {
 
     /// @dev Gross outflow = balanceBefore + msg.value of this call and nested
     ///      calls - balanceAfter. Exclusive outflow subtracts nested exclusive
-    ///      amounts so each caller is charged only for its own call.
+    ///      amounts so each caller is charged only for its own call. The parent
+    ///      receives this frame's full outflow, exclusive plus nestedExclusive.
     function _exitCallFrame(uint256 depth, uint256 balanceBefore) private returns (uint256 exclusive) {
         uint256 credited = balanceBefore + _tload(_msgValueSlot(depth));
         uint256 balanceAfter = address(this).balance;
@@ -348,7 +349,7 @@ contract FirewallProxy {
 
         if (depth > 1) {
             bytes32 parentNested = _nestedOutflowSlot(depth - 1);
-            _tstore(parentNested, _tload(parentNested) + exclusive);
+            _tstore(parentNested, _tload(parentNested) + exclusive + nestedExclusive);
         }
         _tstore(_depthSlot(), depth - 1);
     }
