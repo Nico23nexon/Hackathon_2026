@@ -16,6 +16,20 @@ export function isDemoStepId(value: unknown): value is DemoStepId {
   return typeof value === "string" && STEP_IDS.has(value);
 }
 
+const STEP_LABELS: Readonly<Record<DemoStepId, string>> = {
+  read_contract: "Reads contract",
+  write_test: "Writes test",
+  find_bug: "Finds bug",
+  pick_rule: "Picks rule",
+  prove: "Proves it",
+  live_attack: "Live attack",
+};
+
+/** Projector label for a RunEvent.step id. */
+export function stepLabel(step: DemoStepId): string {
+  return STEP_LABELS[step];
+}
+
 export type DemoProgress = {
   lit: ReadonlySet<DemoStepId>;
   /** Latest step from the stream. Cleared when the run is not active. */

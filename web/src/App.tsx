@@ -1,16 +1,25 @@
 import { useEffect, useRef, useState } from "react";
 import { banksFromEvents, type BankBalances, type BankView } from "./banks.js";
+import { contractResultFromRun, contractResultLabel } from "./contract-result.js";
 import { explorerTxUrl, formatAvax, formatTime } from "./format.js";
+import { CONTRACT_EXAMPLES } from "./examples.js";
 import type { DemoRunEvent } from "./run-event.js";
-import { DEMO_STEPS, progressFromEvents, type DemoStepId } from "./steps.js";
+import { DEMO_STEPS, progressFromEvents, stepLabel, type DemoStepId } from "./steps.js";
 import { useBalances } from "./use-balances.js";
 import { useLiveRun } from "./use-live-run.js";
 import { useStepClock } from "./use-step-clock.js";
 
 const COUNTDOWN_MS = 720;
+const MAX_SOURCE_CHARS = 100_000;
 
 function prefersReducedMotion(): boolean {
   return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
+function isTypingTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  const tag = target.tagName;
+  return tag === "TEXTAREA" || tag === "INPUT" || tag === "SELECT" || target.isContentEditable;
 }
 
 export function App() {
@@ -24,41 +33,125 @@ export function App() {
     protectedWei: seed.protectedWei ?? loaded.protectedWei,
   };
 
-  const { events, running, error: runError, start } = useLiveRun(setSeed);
+  const { events, running, error: runError, kind, start, startContract } = useLiveRun(setSeed);
   const banks = banksFromEvents(events, balances);
   const progress = progressFromEvents(events, running);
   const seconds = useStepClock(progress.active);
+
+  const [feedExpanded, setFeedExpanded] = useState(false);
+  const [panelOpen, setPanelOpen] = useState(false);
+  const [source, setSource] = useState("");
 
   const hasSeedBalances = seed.unprotectedWei !== null && seed.protectedWei !== null;
   const hasLoadedBalances = loaded.unprotectedWei !== null && loaded.protectedWei !== null;
   // Soft note while GET /state is missing; balances still come from live events. Cleared once
   // /state (or a successful start refresh) provides balances — never a large red banner (#20).
   const stateMissing = Boolean(balanceError) && !hasSeedBalances && !hasLoadedBalances;
+  const showBankEnds = kind !== "contract";
+  const contractResult =
+    kind === "contract" ? contractResultFromRun(events, runError, running) : null;
+
+  useEffect(() => {
+    function onKey(event: KeyboardEvent): void {
+      if (event.key === "Escape") {
+        if (feedExpanded) {
+          event.preventDefault();
+          setFeedExpanded(false);
+          return;
+        }
+        if (panelOpen && !running) {
+          event.preventDefault();
+          setPanelOpen(false);
+        }
+        return;
+      }
+      if (event.key !== "f" && event.key !== "F") return;
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      if (isTypingTarget(event.target)) return;
+      event.preventDefault();
+      setFeedExpanded((open) => !open);
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [feedExpanded, panelOpen, running]);
+
+  function runDemo(): void {
+    setPanelOpen(false);
+    start();
+  }
+
+  function checkContract(): void {
+    const trimmed = source.trim();
+    if (trimmed === "" || running) return;
+    startContract(source);
+  }
 
   return (
-    <main className="screen">
+    <main
+      className={[
+        "screen",
+        feedExpanded ? "screen-feed-expanded" : "",
+        panelOpen ? "screen-panel-open" : "",
+      ]
+        .filter(Boolean)
+        .join(" ")}
+    >
       <header className="top">
         <p className="wordmark">FIREWALL</p>
-        <button type="button" className="run" onClick={start} disabled={running}>
-          {running ? "Running…" : "Run live demo"}
-        </button>
+        <div className="top-actions">
+          <button
+            type="button"
+            className="run-quiet"
+            onClick={() => setPanelOpen(true)}
+            disabled={running}
+          >
+            Test your own contract
+          </button>
+          <button type="button" className="run" onClick={runDemo} disabled={running}>
+            {running && kind !== "contract" ? "Running…" : "Run live demo"}
+          </button>
+        </div>
       </header>
-      {runError ? (
+      {runError && kind !== "contract" ? (
         <p className="connection-error" role="alert">
           {runError}
         </p>
       ) : null}
-      {stateMissing ? (
+      {stateMissing && !panelOpen ? (
         <p className="state-note">
           Balances will update from the live run until GET /state is available.
         </p>
       ) : null}
       <ProgressLine lit={progress.lit} active={progress.active} seconds={seconds} />
-      <div className="banks">
-        <BankPanel title="Without firewall" bank={banks.unprotected} tone="unprotected" />
-        <BankPanel title="With firewall" bank={banks.protected} tone="protected" />
-      </div>
-      <Feed events={events} />
+      {panelOpen ? (
+        <ContractPanel
+          source={source}
+          running={running}
+          checking={running && kind === "contract"}
+          result={contractResult === null ? null : contractResultLabel(contractResult)}
+          onSource={setSource}
+          onCheck={checkContract}
+          onClose={() => {
+            if (!running) setPanelOpen(false);
+          }}
+        />
+      ) : (
+        <div className="banks">
+          <BankPanel
+            title="Without firewall"
+            bank={banks.unprotected}
+            tone="unprotected"
+            showEnd={showBankEnds}
+          />
+          <BankPanel
+            title="With firewall"
+            bank={banks.protected}
+            tone="protected"
+            showEnd={showBankEnds}
+          />
+        </div>
+      )}
+      <Feed events={events} expanded={feedExpanded} onExpanded={setFeedExpanded} />
     </main>
   );
 }
@@ -107,10 +200,12 @@ function BankPanel({
   title,
   bank,
   tone,
+  showEnd,
 }: {
   title: string;
   bank: BankView;
   tone: "unprotected" | "protected";
+  showEnd: boolean;
 }) {
   return (
     <section className={`bank bank-${tone}`} aria-label={title}>
@@ -118,7 +213,7 @@ function BankPanel({
       <p className="balance" aria-live="polite">
         <AnimatedBalance balanceWei={bank.balanceWei} />
       </p>
-      <EndState bank={bank} />
+      {showEnd ? <EndState bank={bank} /> : <div className="end end-empty" aria-hidden="true" />}
     </section>
   );
 }
@@ -215,29 +310,165 @@ function ExplorerLink({ txHash }: { txHash: string }) {
   );
 }
 
-function Feed({ events }: { events: readonly DemoRunEvent[] }) {
+function ContractPanel({
+  source,
+  running,
+  checking,
+  result,
+  onSource,
+  onCheck,
+  onClose,
+}: {
+  source: string;
+  running: boolean;
+  checking: boolean;
+  result: string | null;
+  onSource: (value: string) => void;
+  onCheck: () => void;
+  onClose: () => void;
+}) {
+  return (
+    <section className="contract-panel" aria-label="Test your own contract">
+      <div className="contract-head">
+        <h2 className="contract-title">Test your own contract</h2>
+        <button type="button" className="feed-toggle" onClick={onClose} disabled={running}>
+          Close
+        </button>
+      </div>
+      <div className="example-row">
+        {CONTRACT_EXAMPLES.map((example) => (
+          <button
+            key={example.id}
+            type="button"
+            className="example-btn"
+            onClick={() => onSource(example.source)}
+            disabled={running}
+          >
+            {example.label}
+          </button>
+        ))}
+      </div>
+      <textarea
+        className="contract-source"
+        value={source}
+        onChange={(event) => onSource(event.target.value)}
+        maxLength={MAX_SOURCE_CHARS}
+        spellCheck={false}
+        autoComplete="off"
+        autoCorrect="off"
+        autoCapitalize="off"
+        aria-label="Solidity source"
+        placeholder="Paste one Solidity file here."
+        disabled={running}
+      />
+      <p className="contract-hint">
+        Solidity 0.8.28, one file, native AVAX, initialize() instead of a constructor
+      </p>
+      <p className="contract-hint">Local analysis only. Not an audit.</p>
+      <div className="contract-actions">
+        <button
+          type="button"
+          className="run"
+          onClick={onCheck}
+          disabled={running || source.trim() === ""}
+        >
+          {checking ? "Checking…" : "Check contract"}
+        </button>
+        {result ? (
+          <p className="contract-result" role="status">
+            {result}
+          </p>
+        ) : null}
+      </div>
+    </section>
+  );
+}
+
+function Feed({
+  events,
+  expanded,
+  onExpanded,
+}: {
+  events: readonly DemoRunEvent[];
+  expanded: boolean;
+  onExpanded: (open: boolean) => void;
+}) {
   const listRef = useRef<HTMLOListElement>(null);
+  const followRef = useRef(true);
+  const [jumpVisible, setJumpVisible] = useState(false);
+  const visible = expanded ? events : events.slice(-3);
+
+  function atBottom(list: HTMLOListElement): boolean {
+    return list.scrollHeight - list.scrollTop - list.clientHeight <= 28;
+  }
+
+  function jumpToLatest(): void {
+    const list = listRef.current;
+    followRef.current = true;
+    setJumpVisible(false);
+    if (!list) return;
+    list.scrollTop = list.scrollHeight;
+  }
+
+  useEffect(() => {
+    followRef.current = true;
+    setJumpVisible(false);
+  }, [expanded]);
 
   useEffect(() => {
     const list = listRef.current;
     if (!list) return;
-    list.scrollTop = list.scrollHeight;
-  }, [events]);
+    if (followRef.current) {
+      list.scrollTop = list.scrollHeight;
+      setJumpVisible(false);
+      return;
+    }
+    setJumpVisible(!atBottom(list));
+  }, [events, expanded, visible.length]);
 
   return (
-    <section className="center" aria-label="Live feed">
-      <h2 className="feed-title">Live feed</h2>
-      <ol className="feed" ref={listRef} aria-live="polite">
+    <section
+      className={["center", expanded ? "center-expanded" : "center-collapsed"].join(" ")}
+      aria-label="Live feed"
+    >
+      <div className="feed-head">
+        <h2 className="feed-title">Live feed</h2>
+        <button
+          type="button"
+          className="feed-toggle"
+          onClick={() => onExpanded(!expanded)}
+          aria-expanded={expanded}
+        >
+          {expanded ? "Collapse" : "Expand"}
+        </button>
+      </div>
+      <ol
+        className="feed"
+        ref={listRef}
+        aria-live="polite"
+        onScroll={() => {
+          const list = listRef.current;
+          if (!list) return;
+          const following = atBottom(list);
+          followRef.current = following;
+          setJumpVisible(!following);
+        }}
+      >
         {events.length === 0 ? <li className="feed-empty">Waiting for run events.</li> : null}
-        {events.map((event, index) => (
-          <li key={`${event.time}-${event.status}-${index}`}>
+        {visible.map((event, index) => (
+          <li key={`${event.time}-${event.status}-${expanded ? index : events.length - visible.length + index}`}>
             <time dateTime={event.time}>{formatTime(event.time)}</time>{" "}
             <span className={`status status-${event.status}`}>{event.status.toUpperCase()}</span>
-            {event.step ? <span className="feed-step"> {event.step}</span> : null}
+            {event.step ? <span className="feed-step"> {stepLabel(event.step)}</span> : null}
             <span className="feed-message"> {event.message}</span>
           </li>
         ))}
       </ol>
+      {jumpVisible ? (
+        <button type="button" className="jump-latest" onClick={jumpToLatest}>
+          Jump to latest
+        </button>
+      ) : null}
     </section>
   );
 }
