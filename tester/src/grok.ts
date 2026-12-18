@@ -1,5 +1,7 @@
 const GROK_BASE_URL = "https://api.grok.com/v1";
-const REQUEST_TIMEOUT_MS = 180_000;
+const REQUEST_TIMEOUT_MS = 90_000;
+/** grok-4.7 defaults to "high", which makes each call take minutes. */
+const REASONING_EFFORT = "low";
 
 export type JsonSchema = Record<string, unknown>;
 
@@ -47,18 +49,20 @@ function extractText(body: ResponsesBody): string {
   if (body.status !== undefined && body.status !== "completed") {
     throw new GrokError(`Grok response status: ${body.status}`);
   }
+  let text: string | undefined;
   for (const item of body.output ?? []) {
-    if (item.type !== "message") continue;
+    if (item.type !== undefined && item.type !== "message") continue;
     for (const part of item.content ?? []) {
       if (part.type === "refusal") {
         throw new GrokError(`Grok refused: ${part.refusal ?? ""}`);
       }
       if (part.type === "output_text" && typeof part.text === "string") {
-        return part.text;
+        text = part.text;
       }
     }
   }
-  throw new GrokError("Grok response has no output_text");
+  if (text === undefined) throw new GrokError("Grok response has no output_text");
+  return text;
 }
 
 /**
@@ -77,6 +81,7 @@ export async function callGrokStructured(req: StructuredRequest): Promise<unknow
     },
     body: JSON.stringify({
       model,
+      reasoning: { effort: REASONING_EFFORT },
       input: [
         { role: "system", content: req.system },
         { role: "user", content: req.user },
@@ -94,7 +99,8 @@ export async function callGrokStructured(req: StructuredRequest): Promise<unknow
     throw new GrokError(`Grok HTTP ${res.status}: ${raw.slice(0, 500)}`);
   }
 
-  const text = extractText(JSON.parse(raw) as ResponsesBody);
+  const body = JSON.parse(raw) as ResponsesBody;
+  const text = extractText(body);
   try {
     return JSON.parse(text) as unknown;
   } catch {

@@ -20,7 +20,8 @@ import { SAMPLES, type EvalSample } from "./manifest.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const ROOT_ENV = join(here, "..", "..", ".env");
-const MAX_WRITER_CALLS = 3;
+const MAX_WRITER_CALLS = 1;
+const CONCURRENCY = 5;
 
 interface SampleResult {
   file: string;
@@ -45,6 +46,19 @@ function compilerFeedback(output: string): string {
   return `forge build failed. Fix these compiler errors:\n${output.slice(0, 6000)}`;
 }
 
+async function mapPool<T, R>(items: T[], concurrency: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let next = 0;
+  async function worker(): Promise<void> {
+    while (next < items.length) {
+      const i = next++;
+      results[i] = await fn(items[i]!);
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(concurrency, items.length) }, () => worker()));
+  return results;
+}
+
 async function evaluate(sample: EvalSample): Promise<SampleResult> {
   const source = readFileSync(join(here, "contracts", sample.file), "utf8");
   const result: SampleResult = {
@@ -65,6 +79,7 @@ async function evaluate(sample: EvalSample): Promise<SampleResult> {
   let findings: Finding[] = [];
   let feedback: string | undefined;
   let lastBuildOutput = "";
+  const t0 = Date.now();
 
   try {
     while (result.writerCalls < MAX_WRITER_CALLS) {
@@ -102,29 +117,42 @@ async function evaluate(sample: EvalSample): Promise<SampleResult> {
 
     result.findings = findings.map(({ id, title, property }) => ({ id, title, property }));
 
-    if (result.compiled) {
+    // Foundry verdict and rule pick are independent once findings exist.
+    const forgeWork = (async () => {
+      if (!result.compiled) return;
       const dir = prepareSandbox(source, findings);
       try {
         const { run, outcomes } = await forgeTest(dir, findings);
         if (run.timedOut) result.errors.push("forge test timed out after 60 s");
         result.tests = outcomes;
         result.violated = [...new Set(outcomes.filter((o) => !o.passed).map((o) => o.findingId))];
-        const missing = findings.filter((f) => !outcomes.some((o) => o.findingId === f.id));
-        for (const f of missing) result.errors.push(`no test result for ${testPath(f.id)}`);
+        for (const f of findings) {
+          if (!outcomes.some((o) => o.findingId === f.id)) {
+            result.errors.push(`no test result for ${testPath(f.id)}`);
+          }
+        }
       } finally {
         removeSandbox(dir);
       }
-    }
+    })();
+
+    const rulesWork = (async () => {
+      try {
+        result.rules = await pickRules(source, findings);
+      } catch (error) {
+        result.errors.push(`rule picker: ${errorMessage(error)}`);
+      }
+    })();
+
+    await Promise.all([forgeWork, rulesWork]);
   } catch (error) {
     result.errors.push(`property writer: ${errorMessage(error)}`);
   }
 
-  try {
-    result.rules = await pickRules(source, findings);
-  } catch (error) {
-    result.errors.push(`rule picker: ${errorMessage(error)}`);
-  }
-
+  console.log(
+    `${sample.file}: ${sample.weak ? "weak" : "clean"} props=${result.findings.length} violated=${result.violated.length} errors=${result.errors.length} ms=${Date.now() - t0}`,
+  );
+  if (result.errors.length > 0) console.error(`  ${result.errors.join(" | ")}`);
   return result;
 }
 
@@ -172,16 +200,8 @@ if (!process.env.XAI_API_KEY || !process.env.XAI_MODEL) {
 }
 
 const startedAt = new Date().toISOString();
-const results: SampleResult[] = [];
-for (const sample of SAMPLES) {
-  console.log(`evaluating ${sample.file} ...`);
-  const r = await evaluate(sample);
-  console.log(
-    `  ${r.weak ? "weak " : "clean"} properties=${r.findings.length} violated=${r.violated.length} errors=${r.errors.length}`,
-  );
-  results.push(r);
-}
-
+console.log(`eval start concurrency=${CONCURRENCY} model=${process.env.XAI_MODEL}`);
+const results = await mapPool(SAMPLES, CONCURRENCY, evaluate);
 const report = summarize(results, process.env.XAI_MODEL, startedAt);
 const outDir = join(here, "results");
 mkdirSync(outDir, { recursive: true });
@@ -189,3 +209,4 @@ const stamp = startedAt.replace(/[:.]/g, "-");
 writeFileSync(join(outDir, `eval-${stamp}.json`), JSON.stringify({ startedAt, model: process.env.XAI_MODEL, results }, null, 2));
 writeFileSync(join(outDir, `eval-${stamp}.md`), report);
 console.log(`\n${report}`);
+console.log(`total ms=${Date.now() - Date.parse(startedAt)}`);

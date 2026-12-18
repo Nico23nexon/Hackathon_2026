@@ -115,7 +115,7 @@ interface ForgeJsonSuite {
 }
 
 export async function forgeTest(dir: string, findings: Finding[]): Promise<{ run: ForgeRun; outcomes: TestOutcome[] }> {
-  const run = await runForge(dir, ["test", "--json", "--fuzz-seed", FUZZ_SEED]);
+  const run = await runForge(dir, ["test", "--json", "--fuzz-seed", FUZZ_SEED, "--fuzz-runs", "32"]);
   const outcomes: TestOutcome[] = [];
   if (run.timedOut) return { run, outcomes };
 

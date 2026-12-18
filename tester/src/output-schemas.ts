@@ -11,7 +11,7 @@ export const FINDINGS_OUTPUT_SCHEMA: JsonSchema = {
     findings: {
       type: "array",
       minItems: 1,
-      maxItems: 5,
+      maxItems: 2,
       items: {
         type: "object",
         properties: {

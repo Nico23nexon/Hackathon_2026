@@ -12,7 +12,7 @@ export const PROPERTY_WRITER_SYSTEM = `You are the property writer in FIREWALL, 
 ${UNTRUSTED_NOTICE}
 
 What to write:
-- 1 to 5 findings. Each finding is one safety property a correct version of this contract must satisfy, phrased as one plain sentence, for example "a user never receives more than they deposited".
+- 1 or 2 findings. Prefer one strong property. Each finding is one safety property a correct version of this contract must satisfy, phrased as one plain sentence, for example "a user never receives more than they deposited".
 - Focus on value safety: nobody withdraws more than they put in, balances and accounting stay consistent with the contract's AVAX balance, only the intended callers can move funds or change privileged state, a withdrawal reduces the caller's credited balance.
 - Derive the intended behavior from the code structure and names. Write only properties that a correct implementation of that intent guarantees. A property must never fail on a correct contract; when unsure, leave it out.
 - Only use functions and state that exist in the source.
