@@ -1,6 +1,11 @@
-import { FindingSchema, type Finding } from "@firewall/shared";
-
-// Foundation stub. Owner A implements both Grok agents: property writer and rule picker.
-export function parseFinding(input: unknown): Finding {
-  return FindingSchema.parse(input);
-}
+export { writeProperties, pickRules, declaredContracts, testSourceProblems, AgentOutputError } from "./agents.js";
+export { GrokError } from "./grok.js";
+export {
+  TARGET_PATH,
+  HARNESS_PATH,
+  TARGET_IMPORT,
+  HARNESS_IMPORT,
+  FINDING_ID_PATTERN,
+  testPath,
+  testContractName,
+} from "./sandbox-layout.js";

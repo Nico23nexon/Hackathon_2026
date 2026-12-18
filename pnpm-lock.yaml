@@ -48,6 +48,9 @@ importers:
       '@firewall/shared':
         specifier: workspace:*
         version: link:../shared
+      viem:
+        specifier: ^2.21.55
+        version: 2.58.14(typescript@5.9.3)(zod@3.25.76)
     devDependencies:
       '@types/node':
         specifier: ^22.10.2
