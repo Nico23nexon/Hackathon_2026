@@ -95,6 +95,15 @@ Runs `forge test --json --offline --match-path test/<findingId>.t.sol`.
 - `runs`: sum of `Fuzz`/`Invariant` runs (`1` per unit test).
 - `detail`: populated on failure with `INVALID_FINDING_ID`, `NO_TEST_SOURCE`, `FORBIDDEN_CHEATCODE`, `UNSUPPORTED_RULE`, `COMPILE_ERROR`, `TIMEOUT`, `NO_TESTS_RUN`, or failing test names/reasons.
 
+### `prove(source, writeProperties, pickRules, options?): Promise<ProofResult>`
+
+Runs the plain baseline once per property (reported via `onEvent` with `target: "unprotected"`), then iterates up to 4 attempts:
+
+1. Calls `pickRules(source, findings, feedback)`.
+2. Runs every finding behind `FirewallProxy` with those rules in parallel.
+3. Passes when all non-`normal-` properties hold **and** all `normal-` checks hold (or all properties hold when no separate `normal-` finding is provided).
+4. On failure, passes failing findings and details back as `feedback` (and calls `writeProperties` again if a test failed to compile or violated sandbox rules).
+
 ## Decision Log
 
 - **Plain mode uses zero-rule `FirewallProxy`**: aligns with `contracts/` (`new FirewallProxy` starts with zero rules) so constructor `initData` behavior is identical between plain and protected runs.
