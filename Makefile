@@ -6,3 +6,4 @@ check:
 	forge build
 	forge test
 	pnpm typecheck
+	pnpm --filter @firewall/tester validate-examples
