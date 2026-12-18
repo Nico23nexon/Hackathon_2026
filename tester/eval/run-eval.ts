@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ProofResult, Rule } from "@firewall/shared";
@@ -13,7 +13,7 @@ import { SAMPLES, type EvalSample } from "./manifest.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const ROOT_ENV = join(here, "..", "..", ".env");
-const CONCURRENCY = 6;
+const CONCURRENCY = 2;
 process.env.FOUNDRY_FUZZ_RUNS ??= "24";
 
 interface SampleResult {
@@ -34,15 +34,49 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? `${error.name}: ${error.message}` : String(error);
 }
 
-function classify(proof: ProofResult, sample: EvalSample): Pick<SampleResult, "found" | "reallyProtected" | "cannotProtect"> {
-  const reallyProtected = proof.passed;
-  const noViolation = proof.detail === "No violation found";
-  const found = reallyProtected || (!noViolation && (proof.attempts > 0 || proof.propertiesHold === false));
-  const cannotProtect =
-    found &&
-    !reallyProtected &&
-    (sample.cannotProtect === true || proof.rules.length === 0);
-  return { found, reallyProtected, cannotProtect };
+const TOOLING_PREFIXES = [
+  "COMPILE_ERROR",
+  "NO_TEST_SOURCE",
+  "FORBIDDEN_CHEATCODE",
+  "INVALID_FINDING_ID",
+  "NO_TESTS_RUN",
+  "TIMEOUT",
+  "RUNNER_ERROR",
+  "UNSUPPORTED_RULE",
+];
+
+interface BaselineSignal {
+  plainPropertyFailed: boolean;
+  rulesPhase: boolean;
+}
+
+function isToolingDetail(detail: string | undefined): boolean {
+  return detail !== undefined && TOOLING_PREFIXES.some((prefix) => detail.startsWith(prefix));
+}
+
+function noteEvent(signal: BaselineSignal, event: ProofEvent): void {
+  const plain = /^plain: (\S+) failed\b/.exec(event.message);
+  const findingId = plain?.[1];
+  if (findingId !== undefined && !findingId.startsWith("normal-")) signal.plainPropertyFailed = true;
+  if (event.message.includes("rules picked") || /: picked [A-Z0-9_]+/.test(event.message)) {
+    signal.rulesPhase = true;
+  }
+}
+
+function classify(
+  proof: ProofResult,
+  signal: BaselineSignal,
+): Pick<SampleResult, "found" | "reallyProtected" | "cannotProtect"> {
+  if (proof.passed) return { found: true, reallyProtected: true, cannotProtect: false };
+  if (proof.detail === "No violation found") {
+    return { found: false, reallyProtected: false, cannotProtect: false };
+  }
+  const propertyFails = proof.testResults.filter((r) => !r.held && !r.findingId.startsWith("normal-"));
+  const toolingOnly =
+    !signal.rulesPhase &&
+    (propertyFails.length === 0 || propertyFails.every((r) => isToolingDetail(r.detail)));
+  const found = signal.rulesPhase || (signal.plainPropertyFailed && !toolingOnly);
+  return { found, reallyProtected: false, cannotProtect: found && proof.rules.length === 0 };
 }
 
 async function mapPool<T, R>(items: T[], concurrency: number, fn: (item: T) => Promise<R>): Promise<R[]> {
@@ -77,12 +111,14 @@ async function evaluate(sample: EvalSample): Promise<SampleResult> {
 
   try {
     console.log(`start ${sample.file}`);
+    const signal: BaselineSignal = { plainPropertyFailed: false, rulesPhase: false };
     const onEvent = (event: ProofEvent) => {
+      noteEvent(signal, event);
       console.log(`  [${sample.file} +${Date.now() - t0}ms] ${event.message}`);
     };
     const proof = await prove(source, writeProperties, pickRules, { onEvent });
     result.proof = proof;
-    const c = classify(proof, sample);
+    const c = classify(proof, signal);
     result.found = c.found;
     result.reallyProtected = c.reallyProtected;
     result.cannotProtect = c.cannotProtect;
@@ -120,6 +156,9 @@ function summarize(results: SampleResult[], model: string, startedAt: string): s
   const cannotProtect = weak.filter((r) => r.cannotProtect);
   const falseAlarms = clean.filter((r) => r.found);
   const cleanOk = clean.filter((r) => !r.found && r.errors.length === 0);
+  const avgSeconds = results.length === 0
+    ? 0
+    : Math.round((results.reduce((sum, r) => sum + r.seconds, 0) / results.length) * 10) / 10;
 
   const lines = [
     `# Tester evaluation (via defender prove())`,
@@ -133,16 +172,18 @@ function summarize(results: SampleResult[], model: string, startedAt: string): s
     `**Cannot protect (fix the code): ${cannotProtect.length}**`,
     `**False alarms on clean contracts: ${falseAlarms.length} / ${clean.length}**`,
     `Clean without alarm: ${cleanOk.length} / ${clean.length}`,
+    `Average seconds per contract: ${avgSeconds}`,
     ``,
     `| sample | label | s | found | protected | cannot protect | rules | detail |`,
     `| --- | --- | --- | --- | --- | --- | --- | --- |`,
   ];
   for (const r of results) {
-    const detail = r.cannotProtect
+    const rawDetail = r.cannotProtect
       ? "cannot protect, fix the code"
-      : r.proof?.detail?.slice(0, 80) ?? r.errors.join("; ") ?? "";
+      : r.proof?.detail ?? (r.errors.join("; ") || "");
+    const detail = rawDetail.replaceAll("|", "/").replace(/\s+/g, " ").slice(0, 80);
     lines.push(
-      `| ${r.file} | ${r.weak ? "weak" : "clean"} | ${r.seconds} | ${r.found ? "yes" : "no"} | ${r.reallyProtected ? "yes" : "no"} | ${r.cannotProtect ? "yes" : "no"} | ${r.proof ? ruleList(r.proof.rules) : "—"} | ${detail.replaceAll("|", "/")} |`,
+      `| ${r.file} | ${r.weak ? "weak" : "clean"} | ${r.seconds} | ${r.found ? "yes" : "no"} | ${r.reallyProtected ? "yes" : "no"} | ${r.cannotProtect ? "yes" : "no"} | ${r.proof ? ruleList(r.proof.rules) : "—"} | ${detail} |`,
     );
   }
   lines.push("", "## Per sample", "");
@@ -169,12 +210,55 @@ if (!process.env.XAI_API_KEY || !process.env.XAI_MODEL) {
   process.exit(1);
 }
 
-const startedAt = new Date().toISOString();
-console.log(`eval start concurrency=${CONCURRENCY} model=${process.env.XAI_MODEL} via prove()`);
-const results = await mapPool(SAMPLES, CONCURRENCY, evaluate);
-const report = summarize(results, process.env.XAI_MODEL, startedAt);
 const outDir = join(here, "results");
 mkdirSync(outDir, { recursive: true });
+const progressPath = join(outDir, "in-progress.json");
+
+interface ProgressFile {
+  startedAt: string;
+  model: string;
+  results: SampleResult[];
+}
+
+function loadProgress(model: string): ProgressFile | null {
+  if (!existsSync(progressPath)) return null;
+  const parsed = JSON.parse(readFileSync(progressPath, "utf8")) as ProgressFile;
+  if (parsed.model !== model || !Array.isArray(parsed.results)) return null;
+  return parsed;
+}
+
+const model = process.env.XAI_MODEL;
+const resumed = loadProgress(model);
+const startedAt = resumed?.startedAt ?? new Date().toISOString();
+const done = new Map((resumed?.results ?? []).map((r) => [r.file, r]));
+const pending = SAMPLES.filter((s) => !done.has(s.file));
+console.log(
+  `eval start concurrency=${CONCURRENCY} model=${model} via prove() pending=${pending.length} resumed=${done.size}`,
+);
+
+let writeChain = Promise.resolve();
+function remember(result: SampleResult): void {
+  writeChain = writeChain.then(() => {
+    done.set(result.file, result);
+    const snapshot: ProgressFile = {
+      startedAt,
+      model,
+      results: SAMPLES.map((s) => done.get(s.file)).filter((r): r is SampleResult => r !== undefined),
+    };
+    writeFileSync(progressPath, JSON.stringify(snapshot, null, 2));
+  });
+}
+
+const fresh = await mapPool(pending, CONCURRENCY, async (sample) => {
+  const result = await evaluate(sample);
+  remember(result);
+  await writeChain;
+  return result;
+});
+await writeChain;
+for (const result of fresh) done.set(result.file, result);
+const results = SAMPLES.map((s) => done.get(s.file)).filter((r): r is SampleResult => r !== undefined);
+const report = summarize(results, model, startedAt);
 const stamp = startedAt.replace(/[:.]/g, "-");
 writeFileSync(
   join(outDir, `eval-${stamp}.json`),
@@ -182,5 +266,6 @@ writeFileSync(
 );
 writeFileSync(join(outDir, `eval-${stamp}.md`), report);
 writeFileSync(join(outDir, "latest.md"), report);
+rmSync(progressPath, { force: true });
 console.log(`\n${report}`);
 console.log(`total ms=${Date.now() - Date.parse(startedAt)}`);

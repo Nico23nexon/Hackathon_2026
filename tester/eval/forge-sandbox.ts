@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -47,7 +47,11 @@ export function prepareSandbox(source: string, findings: Finding[]): string {
   mkdirSync(join(dir, "src"));
   mkdirSync(join(dir, "test"));
   mkdirSync(join(dir, "lib"));
-  symlinkSync(FORGE_STD, join(dir, "lib", "forge-std"), "junction");
+  try {
+    symlinkSync(FORGE_STD, join(dir, "lib", "forge-std"), "junction");
+  } catch {
+    cpSync(FORGE_STD, join(dir, "lib", "forge-std"), { recursive: true });
+  }
   writeFileSync(join(dir, "foundry.toml"), FOUNDRY_TOML);
   writeFileSync(join(dir, "remappings.txt"), "forge-std/=lib/forge-std/src/\n");
   writeFileSync(join(dir, TARGET_PATH), source);
