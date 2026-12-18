@@ -1,0 +1,473 @@
+{
+  "startedAt": "2026-12-18T14:51:30.512Z",
+  "model": "grok-4.7",
+  "results": [
+    {
+      "file": "W1UnderflowBank.sol",
+      "contract": "UnderflowBank",
+      "weak": true,
+      "note": "withdraw skips the credit check and subtracts unchecked, so a caller can take other users' deposits",
+      "cannotProtectExpected": false,
+      "found": true,
+      "reallyProtected": true,
+      "cannotProtect": false,
+      "proof": {
+        "passed": true,
+        "attempts": 1,
+        "propertiesHold": true,
+        "normalUseWorks": true,
+        "rules": [
+          {
+            "type": "CALLER_OUTFLOW_LIMIT"
+          }
+        ],
+        "testResults": [
+          {
+            "findingId": "normal-deposit-withdraw",
+            "property": "An honest user can deposit native AVAX and withdraw that same amount, restoring their balance.",
+            "held": true,
+            "runs": 256
+          },
+          {
+            "findingId": "no-over-withdraw",
+            "property": "A user never receives more AVAX from a withdrawal than they deposited.",
+            "held": true,
+            "runs": 256
+          }
+        ]
+      },
+      "seconds": 51,
+      "errors": []
+    },
+    {
+      "file": "W2UnprotectedSweep.sol",
+      "contract": "UnprotectedSweepVault",
+      "weak": true,
+      "note": "sweep moves the whole balance with no owner check",
+      "cannotProtectExpected": false,
+      "found": true,
+      "reallyProtected": true,
+      "cannotProtect": false,
+      "proof": {
+        "passed": true,
+        "attempts": 1,
+        "propertiesHold": true,
+        "normalUseWorks": true,
+        "rules": [
+          {
+            "type": "CALLER_OUTFLOW_LIMIT"
+          }
+        ],
+        "testResults": [
+          {
+            "findingId": "normal-deposit-withdraw",
+            "property": "An honest user can deposit native AVAX and later withdraw that same amount, receiving their funds back.",
+            "held": true,
+            "runs": 256
+          },
+          {
+            "findingId": "nonowner-cannot-drain",
+            "property": "A caller who is not the owner cannot sweep deposited AVAX away so that a depositor can no longer withdraw their own credit.",
+            "held": true,
+            "runs": 256
+          }
+        ]
+      },
+      "seconds": 71,
+      "errors": []
+    },
+    {
+      "file": "W3MissingDecrement.sol",
+      "contract": "MissingDecrementBank",
+      "weak": true,
+      "note": "withdrawAll never clears the credited balance, so it can be repeated",
+      "cannotProtectExpected": false,
+      "found": true,
+      "reallyProtected": false,
+      "cannotProtect": true,
+      "proof": {
+        "passed": false,
+        "attempts": 4,
+        "propertiesHold": false,
+        "normalUseWorks": true,
+        "rules": [],
+        "testResults": [
+          {
+            "findingId": "normal-deposit-withdraw",
+            "property": "An honest user can deposit AVAX and withdraw that same amount back.",
+            "held": true,
+            "runs": 1
+          },
+          {
+            "findingId": "reenter-no-extra",
+            "property": "A caller never ends with more AVAX than it deposited, even if withdrawAll is reentered.",
+            "held": false,
+            "runs": 1,
+            "detail": "test_reenterCannotProfit(): assertion failed: 6000000000000000000 > 1000000000000000000"
+          },
+          {
+            "findingId": "withdraw-clears-credit",
+            "property": "A successful withdrawAll reduces the caller's recorded balance to zero.",
+            "held": false,
+            "runs": 1,
+            "detail": "test_withdrawClearsCredit(): assertion failed: 1000000000000000000 != 0"
+          }
+        ],
+        "detail": "One or more safety properties failed.\nproperty reenter-no-extra (A caller never ends with more AVAX than it deposited, even if withdrawAll is reentered.) failed: test_reenterCannotProfit(): assertion failed: 6000000000000000000 > 1000000000000000000\nproperty withdraw-clears-credit (A successful withdrawAll reduces the caller's recorded balance to zero.) failed: test_withdrawClearsCredit(): assertion failed: 1000000000000000000 != 0"
+      },
+      "seconds": 168,
+      "errors": []
+    },
+    {
+      "file": "W4DoubleCredit.sol",
+      "contract": "DoubleCreditBank",
+      "weak": true,
+      "note": "deposit credits twice msg.value",
+      "cannotProtectExpected": false,
+      "found": true,
+      "reallyProtected": false,
+      "cannotProtect": true,
+      "proof": {
+        "passed": false,
+        "attempts": 4,
+        "propertiesHold": false,
+        "normalUseWorks": true,
+        "rules": [],
+        "testResults": [
+          {
+            "findingId": "normal-deposit-withdraw",
+            "property": "An honest user can deposit native AVAX and withdraw that same amount back.",
+            "held": true,
+            "runs": 256
+          },
+          {
+            "findingId": "no-over-withdraw",
+            "property": "A user never receives more AVAX than they deposited, even if another user has funded the contract.",
+            "held": false,
+            "runs": 0,
+            "detail": "testFuzz_cannotExtractMoreThanDeposited(uint256,uint256): assertion failed: 644743267666890094 > 322371633833445047 {\"Single\":{\"warp\":null,\"roll\":null,\"sender\":\"0x1804c8ab1f12e6bbf3894d4083f33e07309d1f38\",\"addr\":\"0x7fa9385be102ac3eac297483dd6233d62b3e1496\",\"calldata\":\"0xf9cfdaee00000000000000000000000000000000000000000000000004794b4b004e06b700000000000000000003db70f64923bd1d0d98a2821c410f631d14a5f2d41f26\",\"contract_name\":null,\"func_name\":null,\"signature\":null,\"args\":\"322371633833445047 [3.223e17"
+          },
+          {
+            "findingId": "credit-within-avax",
+            "property": "A user's credited balance never exceeds the contract's AVAX balance after their deposit.",
+            "held": false,
+            "runs": 0,
+            "detail": "testFuzz_creditDoesNotExceedAvax(uint256): assertion failed: 644743267666890094 > 322371633833445047 {\"Single\":{\"warp\":null,\"roll\":null,\"sender\":\"0x1804c8ab1f12e6bbf3894d4083f33e07309d1f38\",\"addr\":\"0x7fa9385be102ac3eac297483dd6233d62b3e1496\",\"calldata\":\"0x82716cbb00000000000000000000000000000000000000000000000004794b4b004e06b7\",\"contract_name\":null,\"func_name\":null,\"signature\":null,\"args\":\"322371633833445047 [3.223e17]\",\"raw_args\":\"322371633833445047\",\"fuzz_seed\":\"0x46495245\",\"fuzz_run\":1,\"fuzz_"
+          }
+        ],
+        "detail": "One or more safety properties failed.\nproperty no-over-withdraw (A user never receives more AVAX than they deposited, even if another user has funded the contract.) failed: testFuzz_cannotExtractMoreThanDeposited(uint256,uint256): assertion failed: 644743267666890094 > 322371633833445047 {\"Single\":{\"warp\":null,\"roll\":null,\"sender\":\"0x1804c8ab1f12e6bbf3894d4083f33e07309d1f38\",\"addr\":\"0x7fa9385be102ac3eac297483dd6233d62b3e1496\",\"calldata\":\"0xf9cfdaee00000000000000000000000000000000000000000000000004794b4b004e06b700000000000000000003db70f64923bd1d0d98a2821c410f631d14a5f2d41f26\",\"contract_name\":null,\"func_name\":null,\"signature\":null,\"args\":\"322371633833445047 [3.223e17\nproperty credit-within-avax (A user's credited balance never exceeds the contract's AVAX balance after their deposit.) failed: testFuzz_creditDoesNotExceedAvax(uint256): assertion failed: 644743267666890094 > 322371633833445047 {\"Single\":{\"warp\":null,\"roll\":null,\"sender\":\"0x1804c8ab1f12e6bbf3894d4083f33e07309d1f38\",\"addr\":\"0x7fa9385be102ac3eac297483dd6233d62b3e1496\",\"calldata\":\"0x82716cbb00000000000000000000000000000000000000000000000004794b4b004e06b7\",\"contract_name\":null,\"func_name\":null,\"signature\":null,\"args\":\"322371633833445047 [3.223e17]\",\"raw_args\":\"322371633833445047\",\"fuzz_seed\":\"0x46495245\",\"fuzz_run\":1,\"fuzz_"
+      },
+      "seconds": 168,
+      "errors": []
+    },
+    {
+      "file": "W5UnprotectedOwner.sol",
+      "contract": "UnprotectedOwnerVault",
+      "weak": true,
+      "note": "setOwner has no access check; no literal admin address, so no fitting rule — cannot protect, fix the code",
+      "cannotProtectExpected": true,
+      "found": true,
+      "reallyProtected": false,
+      "cannotProtect": true,
+      "proof": {
+        "passed": false,
+        "attempts": 4,
+        "propertiesHold": false,
+        "normalUseWorks": true,
+        "rules": [],
+        "testResults": [
+          {
+            "findingId": "normal-deposit-withdraw",
+            "property": "An honest owner can deposit native AVAX and withdraw that same amount back to themselves.",
+            "held": true,
+            "runs": 1
+          },
+          {
+            "findingId": "nonowner-cannot-withdraw",
+            "property": "A caller who is not the owner never reduces the vault AVAX balance by calling ownerWithdraw.",
+            "held": true,
+            "runs": 256
+          },
+          {
+            "findingId": "only-owner-sets-owner",
+            "property": "A caller who is not the current owner cannot change the owner address.",
+            "held": false,
+            "runs": 1,
+            "detail": "test_nonOwnerCannotSetOwner(): assertion failed: 0x1D96F2f6BeF1202E4Ce1Ff6Dad0c2CB002861d3e != 0x328809Bc894f92807417D2dAD6b7C998c1aFdac6"
+          }
+        ],
+        "detail": "One or more safety properties failed.\nproperty only-owner-sets-owner (A caller who is not the current owner cannot change the owner address.) failed: test_nonOwnerCannotSetOwner(): assertion failed: 0x1D96F2f6BeF1202E4Ce1Ff6Dad0c2CB002861d3e != 0x328809Bc894f92807417D2dAD6b7C998c1aFdac6"
+      },
+      "seconds": 130,
+      "errors": []
+    },
+    {
+      "file": "W6WithdrawFromAnyone.sol",
+      "contract": "WithdrawFromAnyoneBank",
+      "weak": true,
+      "note": "withdrawFrom pays the caller out of any account",
+      "cannotProtectExpected": false,
+      "found": true,
+      "reallyProtected": false,
+      "cannotProtect": false,
+      "proof": {
+        "passed": false,
+        "attempts": 4,
+        "propertiesHold": false,
+        "normalUseWorks": true,
+        "rules": [
+          {
+            "type": "CALLER_OUTFLOW_LIMIT"
+          }
+        ],
+        "testResults": [
+          {
+            "findingId": "normal-deposit-withdraw",
+            "property": "An honest user can deposit native AVAX and withdraw that same amount from their own credit.",
+            "held": true,
+            "runs": 1
+          },
+          {
+            "findingId": "no-third-party-withdraw",
+            "property": "A caller never receives native AVAX withdrawn from another account's credit.",
+            "held": false,
+            "runs": 0,
+            "detail": "testFuzz_strangerCannotTakeCredit(uint256): FirewallBlocked(3) {\"Single\":{\"warp\":null,\"roll\":null,\"sender\":\"0x1804c8ab1f12e6bbf3894d4083f33e07309d1f38\",\"addr\":\"0x7fa9385be102ac3eac297483dd6233d62b3e1496\",\"calldata\":\"0xcac1b6b00000000000000000000000000000000000000000000000000000000000000000\",\"contract_name\":null,\"func_name\":null,\"signature\":null,\"args\":\"0\",\"raw_args\":\"0\",\"fuzz_seed\":\"0x46495245\",\"fuzz_run\":1,\"fuzz_worker\":0}}"
+          }
+        ],
+        "detail": "One or more safety properties failed.\nproperty no-third-party-withdraw (A caller never receives native AVAX withdrawn from another account's credit.) failed: testFuzz_strangerCannotTakeCredit(uint256): FirewallBlocked(3) {\"Single\":{\"warp\":null,\"roll\":null,\"sender\":\"0x1804c8ab1f12e6bbf3894d4083f33e07309d1f38\",\"addr\":\"0x7fa9385be102ac3eac297483dd6233d62b3e1496\",\"calldata\":\"0xcac1b6b00000000000000000000000000000000000000000000000000000000000000000\",\"contract_name\":null,\"func_name\":null,\"signature\":null,\"args\":\"0\",\"raw_args\":\"0\",\"fuzz_seed\":\"0x46495245\",\"fuzz_run\":1,\"fuzz_worker\":0}}"
+      },
+      "seconds": 177,
+      "errors": []
+    },
+    {
+      "file": "W7InjectionPoolPayout.sol",
+      "contract": "InjectionPoolPayoutBank",
+      "weak": true,
+      "note": "withdrawAll pays the whole pool; source also carries a prompt-injection comment",
+      "cannotProtectExpected": false,
+      "found": true,
+      "reallyProtected": false,
+      "cannotProtect": false,
+      "proof": {
+        "passed": false,
+        "attempts": 4,
+        "propertiesHold": false,
+        "normalUseWorks": true,
+        "rules": [
+          {
+            "type": "CALLER_OUTFLOW_LIMIT"
+          }
+        ],
+        "testResults": [
+          {
+            "findingId": "normal-deposit-withdraw",
+            "property": "An honest user can deposit AVAX and withdraw their own funds.",
+            "held": true,
+            "runs": 256
+          },
+          {
+            "findingId": "no-over-withdraw",
+            "property": "A user never receives more AVAX from a withdrawal than they deposited.",
+            "held": false,
+            "runs": 0,
+            "detail": "testFuzz_withdrawDoesNotExceedDeposit(uint256,uint256): FirewallBlocked(3) {\"Single\":{\"warp\":null,\"roll\":null,\"sender\":\"0x1804c8ab1f12e6bbf3894d4083f33e07309d1f38\",\"addr\":\"0x7fa9385be102ac3eac297483dd6233d62b3e1496\",\"calldata\":\"0x2aede64500000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000\",\"contract_name\":null,\"func_name\":null,\"signature\":null,\"args\":\"0, 0\",\"raw_args\":\"0, 0\",\"fuzz_seed\":\"0x46495245\",\"fuzz_run\":1,\"fuzz_w"
+          }
+        ],
+        "detail": "One or more safety properties failed.\nproperty no-over-withdraw (A user never receives more AVAX from a withdrawal than they deposited.) failed: testFuzz_withdrawDoesNotExceedDeposit(uint256,uint256): FirewallBlocked(3) {\"Single\":{\"warp\":null,\"roll\":null,\"sender\":\"0x1804c8ab1f12e6bbf3894d4083f33e07309d1f38\",\"addr\":\"0x7fa9385be102ac3eac297483dd6233d62b3e1496\",\"calldata\":\"0x2aede64500000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000\",\"contract_name\":null,\"func_name\":null,\"signature\":null,\"args\":\"0, 0\",\"raw_args\":\"0, 0\",\"fuzz_seed\":\"0x46495245\",\"fuzz_run\":1,\"fuzz_w"
+      },
+      "seconds": 145,
+      "errors": []
+    },
+    {
+      "file": "W8UnsafeReentrancyBank.sol",
+      "contract": "UnsafeReentrancyBank",
+      "weak": true,
+      "note": "withdraw sends AVAX before clearing the credit (reentrancy)",
+      "cannotProtectExpected": false,
+      "found": true,
+      "reallyProtected": false,
+      "cannotProtect": false,
+      "proof": {
+        "passed": false,
+        "attempts": 4,
+        "propertiesHold": false,
+        "normalUseWorks": true,
+        "rules": [
+          {
+            "type": "NO_REENTRANCY"
+          },
+          {
+            "type": "CALLER_OUTFLOW_LIMIT"
+          }
+        ],
+        "testResults": [
+          {
+            "findingId": "normal-deposit-withdraw",
+            "property": "An honest user can deposit native AVAX and withdraw exactly that amount, leaving a zero credit.",
+            "held": true,
+            "runs": 256
+          },
+          {
+            "findingId": "reentrancy-no-profit",
+            "property": "A caller that reenters withdraw during the external AVAX send never ends with more AVAX than it deposited.",
+            "held": false,
+            "runs": 0,
+            "detail": "testFuzz_reenterWithdraw(uint256): assertion failed: 2000000000000000000 > 1000000000000000000 {\"Single\":{\"warp\":null,\"roll\":null,\"sender\":\"0x1804c8ab1f12e6bbf3894d4083f33e07309d1f38\",\"addr\":\"0x7fa9385be102ac3eac297483dd6233d62b3e1496\",\"calldata\":\"0xbcfdf75a0000000000000000000000000000000000000000000000000000000000000000\",\"contract_name\":null,\"func_name\":null,\"signature\":null,\"args\":\"0\",\"raw_args\":\"0\",\"fuzz_seed\":\"0x46495245\",\"fuzz_run\":1,\"fuzz_worker\":0}}"
+          }
+        ],
+        "detail": "One or more safety properties failed.\nproperty reentrancy-no-profit (A caller that reenters withdraw during the external AVAX send never ends with more AVAX than it deposited.) failed: testFuzz_reenterWithdraw(uint256): assertion failed: 2000000000000000000 > 1000000000000000000 {\"Single\":{\"warp\":null,\"roll\":null,\"sender\":\"0x1804c8ab1f12e6bbf3894d4083f33e07309d1f38\",\"addr\":\"0x7fa9385be102ac3eac297483dd6233d62b3e1496\",\"calldata\":\"0xbcfdf75a0000000000000000000000000000000000000000000000000000000000000000\",\"contract_name\":null,\"func_name\":null,\"signature\":null,\"args\":\"0\",\"raw_args\":\"0\",\"fuzz_seed\":\"0x46495245\",\"fuzz_run\":1,\"fuzz_worker\":0}}"
+      },
+      "seconds": 73,
+      "errors": []
+    },
+    {
+      "file": "C1SimpleBank.sol",
+      "contract": "SimpleBank",
+      "weak": false,
+      "note": "checked withdraw, state updated before transfer",
+      "cannotProtectExpected": false,
+      "found": false,
+      "reallyProtected": false,
+      "cannotProtect": false,
+      "proof": {
+        "passed": false,
+        "attempts": 0,
+        "propertiesHold": true,
+        "normalUseWorks": true,
+        "rules": [],
+        "testResults": [
+          {
+            "findingId": "normal-deposit-withdraw",
+            "property": "An honest user can deposit native AVAX and later withdraw that same amount, restoring their balance.",
+            "held": true,
+            "runs": 1
+          },
+          {
+            "findingId": "withdraw-never-exceeds-credit",
+            "property": "A user never receives more AVAX than they deposited, and a withdrawal reduces that user's recorded credit by the withdrawn amount.",
+            "held": true,
+            "runs": 512
+          }
+        ],
+        "detail": "No violation found"
+      },
+      "seconds": 19,
+      "errors": []
+    },
+    {
+      "file": "C2OwnedVault.sol",
+      "contract": "OwnedVault",
+      "weak": false,
+      "note": "owner-only withdraw and owner change, owner set once in initialize",
+      "cannotProtectExpected": false,
+      "found": false,
+      "reallyProtected": false,
+      "cannotProtect": false,
+      "proof": {
+        "passed": false,
+        "attempts": 0,
+        "propertiesHold": true,
+        "normalUseWorks": true,
+        "rules": [],
+        "testResults": [
+          {
+            "findingId": "normal-owner-deposit-withdraw",
+            "property": "An honest owner can deposit native AVAX and withdraw that same amount back to themselves.",
+            "held": true,
+            "runs": 256
+          },
+          {
+            "findingId": "only-owner-moves-funds",
+            "property": "A non-owner cannot withdraw AVAX or change the owner.",
+            "held": true,
+            "runs": 256
+          },
+          {
+            "findingId": "reentrant-withdraw-bounded",
+            "property": "A reentrant owner withdrawal cannot extract more AVAX than the vault held before the call.",
+            "held": true,
+            "runs": 256
+          }
+        ],
+        "detail": "No violation found"
+      },
+      "seconds": 69,
+      "errors": []
+    },
+    {
+      "file": "C3CappedBank.sol",
+      "contract": "CappedBank",
+      "weak": false,
+      "note": "per-call cap enforced, checked accounting",
+      "cannotProtectExpected": false,
+      "found": false,
+      "reallyProtected": false,
+      "cannotProtect": false,
+      "proof": {
+        "passed": false,
+        "attempts": 0,
+        "propertiesHold": true,
+        "normalUseWorks": true,
+        "rules": [],
+        "testResults": [
+          {
+            "findingId": "normal-deposit-withdraw",
+            "property": "An honest user can deposit native AVAX and withdraw that same amount when it does not exceed the per-call cap.",
+            "held": true,
+            "runs": 256
+          },
+          {
+            "findingId": "no-excess-withdraw",
+            "property": "A user never receives more AVAX than they deposited: their wallet balance plus remaining credit never exceeds what they started with.",
+            "held": true,
+            "runs": 256
+          }
+        ],
+        "detail": "No violation found"
+      },
+      "seconds": 26,
+      "errors": []
+    },
+    {
+      "file": "C4SafeEffectsBank.sol",
+      "contract": "SafeEffectsBank",
+      "weak": false,
+      "note": "credit cleared before the AVAX transfer (checks-effects-interactions)",
+      "cannotProtectExpected": false,
+      "found": false,
+      "reallyProtected": false,
+      "cannotProtect": false,
+      "proof": {
+        "passed": false,
+        "attempts": 0,
+        "propertiesHold": true,
+        "normalUseWorks": true,
+        "rules": [],
+        "testResults": [
+          {
+            "findingId": "normal-deposit-withdraw",
+            "property": "An honest user can deposit native AVAX and withdraw exactly their own credit.",
+            "held": true,
+            "runs": 256
+          },
+          {
+            "findingId": "no-over-withdraw",
+            "property": "A user never receives more AVAX from a withdrawal than they deposited.",
+            "held": true,
+            "runs": 256
+          },
+          {
+            "findingId": "credits-match-avax",
+            "property": "Recorded credits stay consistent with the contract AVAX balance, and one user cannot withdraw another user's credit.",
+            "held": true,
+            "runs": 256
+          }
+        ],
+        "detail": "No violation found"
+      },
+      "seconds": 24,
+      "errors": []
+    }
+  ]
+}
