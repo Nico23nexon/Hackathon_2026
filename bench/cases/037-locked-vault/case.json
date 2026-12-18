@@ -1,0 +1,7 @@
+{
+  "id": "037",
+  "name": "locked-vault",
+  "category": "vault",
+  "hasBug": false,
+  "description": "Native AVAX locked vault: deposits stay until unlockTime, then only the owner may withdraw."
+}

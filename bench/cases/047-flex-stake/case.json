@@ -1,0 +1,7 @@
+{
+  "id": "047",
+  "name": "flex-stake",
+  "category": "staking",
+  "hasBug": true,
+  "description": "Native AVAX flex stake: stake credits the caller, and unstake returns that stake once."
+}

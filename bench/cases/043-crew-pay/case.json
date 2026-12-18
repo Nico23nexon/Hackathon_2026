@@ -1,0 +1,7 @@
+{
+  "id": "043",
+  "name": "crew-pay",
+  "category": "payroll",
+  "hasBug": false,
+  "description": "Native AVAX crew payroll: the boss funds the book, sets a wage, and pay sends that wage to the worker."
+}

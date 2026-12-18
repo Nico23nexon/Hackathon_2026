@@ -1,0 +1,7 @@
+{
+  "id": "059",
+  "name": "open-till",
+  "category": "vault",
+  "hasBug": true,
+  "description": "Native AVAX till: anyone may deposit, and only the owner set in initialize may withdraw."
+}

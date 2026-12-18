@@ -1,0 +1,7 @@
+{
+  "id": "062",
+  "name": "grant-desk",
+  "category": "escrow",
+  "hasBug": true,
+  "description": "Native AVAX grant desk: a poster funds a grant for a named recipient, and claim pays that grant to the recipient."
+}

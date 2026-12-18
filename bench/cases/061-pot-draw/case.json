@@ -1,0 +1,7 @@
+{
+  "id": "061",
+  "name": "pot-draw",
+  "category": "auction",
+  "hasBug": true,
+  "description": "Native AVAX pot draw: players enter with a payment, and draw pays the pot only to a recorded player."
+}

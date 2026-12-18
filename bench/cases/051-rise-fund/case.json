@@ -1,0 +1,7 @@
+{
+  "id": "051",
+  "name": "rise-fund",
+  "category": "crowdfunding",
+  "hasBug": true,
+  "description": "Native AVAX rise fund: after the deadline, if the goal is met, the host may claim the raised funds."
+}

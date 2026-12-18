@@ -1,0 +1,7 @@
+{
+  "id": "039",
+  "name": "route-escrow",
+  "category": "escrow",
+  "hasBug": true,
+  "description": "Native AVAX route escrow: release pays the payee and closes the deal, and refund is available only while the deal is open."
+}

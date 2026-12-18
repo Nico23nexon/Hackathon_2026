@@ -1,0 +1,7 @@
+{
+  "id": "048",
+  "name": "reward-pit",
+  "category": "staking",
+  "hasBug": true,
+  "description": "Native AVAX reward pit: enter credits a share, and claim pays that share once."
+}

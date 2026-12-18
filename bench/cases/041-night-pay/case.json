@@ -1,0 +1,7 @@
+{
+  "id": "041",
+  "name": "night-pay",
+  "category": "payroll",
+  "hasBug": true,
+  "description": "Native AVAX night payroll: the boss funds wages, and pay sends the worker wage to that worker."
+}

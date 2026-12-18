@@ -1,0 +1,7 @@
+{
+  "id": "057",
+  "name": "week-pass",
+  "category": "subscription",
+  "hasBug": true,
+  "description": "Native AVAX week pass: join records the payment, and leave refunds only the amount the member paid."
+}

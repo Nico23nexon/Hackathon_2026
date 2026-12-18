@@ -1,0 +1,7 @@
+{
+  "id": "060",
+  "name": "cap-box",
+  "category": "vault",
+  "hasBug": true,
+  "description": "Native AVAX cap box: the owner may withdraw, and each withdrawal must stay at or below the cap set in initialize."
+}

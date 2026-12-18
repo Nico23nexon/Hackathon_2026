@@ -1,0 +1,7 @@
+{
+  "id": "050",
+  "name": "hope-fund",
+  "category": "crowdfunding",
+  "hasBug": true,
+  "description": "Native AVAX hope fund: if the goal is missed by the deadline, refund returns each giver's own gift."
+}

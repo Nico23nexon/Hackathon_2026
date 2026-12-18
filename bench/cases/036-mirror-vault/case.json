@@ -1,0 +1,7 @@
+{
+  "id": "036",
+  "name": "mirror-vault",
+  "category": "vault",
+  "hasBug": true,
+  "description": "Native AVAX mirror vault: each deposit adds to the caller credit, and withdraw pays up to that credit."
+}

@@ -1,0 +1,7 @@
+{
+  "id": "040",
+  "name": "fair-escrow",
+  "category": "escrow",
+  "hasBug": false,
+  "description": "Native AVAX fair escrow: release pays the payee and closes the deal, and refund returns funds to the payer while the deal is open."
+}

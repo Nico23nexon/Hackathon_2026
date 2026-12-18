@@ -1,0 +1,7 @@
+{
+  "id": "046",
+  "name": "open-auction",
+  "category": "auction",
+  "hasBug": false,
+  "description": "Native AVAX open auction: a higher bid refunds the previous leader, and settle pays the seller the winning bid after endTime."
+}

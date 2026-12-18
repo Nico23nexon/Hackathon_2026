@@ -1,0 +1,7 @@
+{
+  "id": "054",
+  "name": "skew-split",
+  "category": "splitter",
+  "hasBug": true,
+  "description": "Native AVAX skew splitter: a payment divisible by four sends three quarters to the major recipient and one quarter to the minor recipient."
+}

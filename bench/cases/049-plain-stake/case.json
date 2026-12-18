@@ -1,0 +1,7 @@
+{
+  "id": "049",
+  "name": "plain-stake",
+  "category": "staking",
+  "hasBug": false,
+  "description": "Native AVAX plain stake: stake credits the caller, and unstake returns that stake once."
+}

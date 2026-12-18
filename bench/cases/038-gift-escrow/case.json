@@ -1,0 +1,7 @@
+{
+  "id": "038",
+  "name": "gift-escrow",
+  "category": "escrow",
+  "hasBug": true,
+  "description": "Native AVAX gift escrow: the payer opens a deal for a payee, and release pays the payee."
+}

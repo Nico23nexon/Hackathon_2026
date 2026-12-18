@@ -1,0 +1,7 @@
+{
+  "id": "044",
+  "name": "flash-sale",
+  "category": "auction",
+  "hasBug": true,
+  "description": "Native AVAX flash sale: the buyer pays the listed price and the seller receives that payment."
+}

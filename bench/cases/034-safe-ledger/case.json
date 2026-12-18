@@ -1,0 +1,7 @@
+{
+  "id": "034",
+  "name": "safe-ledger",
+  "category": "bank",
+  "hasBug": false,
+  "description": "Native AVAX ledger: deposit credits the caller, and withdraw pays only up to that credited balance."
+}

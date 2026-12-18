@@ -1,0 +1,7 @@
+{
+  "id": "056",
+  "name": "club-pass",
+  "category": "subscription",
+  "hasBug": true,
+  "description": "Native AVAX club pass: a member pays the price to join and may leave to receive that payment back."
+}

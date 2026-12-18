@@ -1,0 +1,7 @@
+{
+  "id": "052",
+  "name": "fair-fund",
+  "category": "crowdfunding",
+  "hasBug": false,
+  "description": "Native AVAX fair fund: a missed goal refunds each giver, and a met goal lets the host claim the raised funds."
+}

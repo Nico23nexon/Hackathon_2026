@@ -1,0 +1,7 @@
+{
+  "id": "035",
+  "name": "drip-bank",
+  "category": "bank",
+  "hasBug": true,
+  "description": "Native AVAX drip bank: deposit credits the caller, and drip pays that credit once."
+}

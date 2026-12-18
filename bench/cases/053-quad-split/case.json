@@ -1,0 +1,7 @@
+{
+  "id": "053",
+  "name": "quad-split",
+  "category": "splitter",
+  "hasBug": true,
+  "description": "Native AVAX quad splitter: a payment divisible by four is split equally among the four recipients set in initialize."
+}

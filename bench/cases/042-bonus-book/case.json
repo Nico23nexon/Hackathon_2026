@@ -1,0 +1,7 @@
+{
+  "id": "042",
+  "name": "bonus-book",
+  "category": "payroll",
+  "hasBug": true,
+  "description": "Native AVAX bonus book: only the boss may set a worker wage, and pay sends that wage to the worker."
+}

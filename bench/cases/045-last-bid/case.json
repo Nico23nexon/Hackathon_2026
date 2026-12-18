@@ -1,0 +1,7 @@
+{
+  "id": "045",
+  "name": "last-bid",
+  "category": "auction",
+  "hasBug": true,
+  "description": "Native AVAX last-bid auction: a higher bid refunds the previous leader, and settle pays the seller after endTime."
+}

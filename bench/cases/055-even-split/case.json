@@ -1,0 +1,7 @@
+{
+  "id": "055",
+  "name": "even-split",
+  "category": "splitter",
+  "hasBug": false,
+  "description": "Native AVAX even splitter: an even payment is split equally between the two recipients set in initialize."
+}
