@@ -97,8 +97,7 @@ function formatFeedback(
 
 /**
  * Runs the plain baseline and up to 4 protected proof attempts against FirewallProxy.
- * A proof requires at least one real unprotected failure, at least one `normal-` check,
- * and every property and normal-use check holding under the picked rules.
+ * Emits `step` events before each slow LLM or Foundry call so live UIs stay responsive.
  */
 export async function prove(
   source: string,
@@ -110,8 +109,15 @@ export async function prove(
   const extraNormals =
     options?.normalFindings !== undefined ? FindingSchema.array().parse(options.normalFindings) : [];
 
+  emit({ agent: "tester", status: "running", step: "read_contract", message: "Reading contract source" });
+  emit({ agent: "tester", status: "running", step: "write_test", message: "Writing safety property tests" });
   let findings = FindingSchema.array().parse(await writeProperties(source));
-  emit({ agent: "tester", status: "passed", message: `${findings.length} finding(s) received` });
+  emit({
+    agent: "tester",
+    status: "passed",
+    step: "write_test",
+    message: `${findings.length} finding(s) received`,
+  });
 
   let baselineRan = false;
   let protectedAttempts = 0;
@@ -129,14 +135,27 @@ export async function prove(
       baselineRan = false;
       lastPropertiesHold = false;
       lastNormalUseWorks = false;
-      emit({ agent: "defender", status: "failed", message: `attempt ${attempt}: ${problem}` });
+      emit({ agent: "defender", status: "failed", step: "write_test", message: `attempt ${attempt}: ${problem}` });
       if (attempt < MAX_ATTEMPTS) {
+        emit({
+          agent: "tester",
+          status: "running",
+          step: "write_test",
+          message: `attempt ${attempt}: rewriting tests from feedback`,
+        });
         findings = FindingSchema.array().parse(await writeProperties(source, feedback));
       }
       continue;
     }
 
     if (!baselineRan) {
+      emit({
+        agent: "defender",
+        target: "unprotected",
+        status: "running",
+        step: "find_bug",
+        message: "Running tests without firewall to find vulnerabilities",
+      });
       const baseResults = await Promise.all(
         allFindings.map((f) =>
           runTest({
@@ -152,11 +171,15 @@ export async function prove(
       for (let i = 0; i < allFindings.length; i++) {
         const f = allFindings[i]!;
         const r = baseResults[i]!;
+        const isRealBug = !isNormalFinding(f) && isRealPropertyFailure(r);
         emit({
           agent: "defender",
           target: "unprotected",
           status: r.held ? "passed" : "failed",
-          message: `plain: ${f.id} ${r.held ? "held" : "failed"} (${r.runs} runs)`,
+          step: "find_bug",
+          message: isRealBug
+            ? `Bug found: ${f.property} (${f.id})`
+            : `plain: ${f.id} ${r.held ? "held" : "failed"} (${r.runs} runs)`,
         });
       }
 
@@ -170,6 +193,12 @@ export async function prove(
         lastPropertiesHold = false;
         lastNormalUseWorks = false;
         if (attempt < MAX_ATTEMPTS) {
+          emit({
+            agent: "tester",
+            status: "running",
+            step: "write_test",
+            message: `attempt ${attempt}: rewriting tests after compile/sandbox error`,
+          });
           findings = FindingSchema.array().parse(await writeProperties(source, feedback));
         }
         continue;
@@ -190,7 +219,13 @@ export async function prove(
           });
         }
 
-        emit({ agent: "defender", target: "unprotected", status: "passed", message: "No violation found" });
+        emit({
+          agent: "defender",
+          target: "unprotected",
+          status: "passed",
+          step: "find_bug",
+          message: "No violation found",
+        });
         return ProofResultSchema.parse({
           passed: false,
           attempts: protectedAttempts,
@@ -206,22 +241,42 @@ export async function prove(
     }
 
     protectedAttempts += 1;
+    emit({
+      agent: "tester",
+      status: "running",
+      step: "pick_rule",
+      message: `attempt ${attempt}: selecting firewall rules`,
+    });
     const rules = RuleSchema.array().parse(await pickRules(source, allFindings, feedback));
     lastRules = rules;
 
     if (rules.length === 0) {
-      emit({ agent: "tester", status: "running", message: `attempt ${attempt}: 0 rules picked` });
+      emit({
+        agent: "tester",
+        status: "running",
+        step: "pick_rule",
+        message: `attempt ${attempt}: 0 rules picked`,
+      });
     } else {
       for (const rule of rules) {
         emit({
           agent: "tester",
           status: "running",
+          step: "pick_rule",
           ruleType: rule.type,
           message: `attempt ${attempt}: picked ${rule.type}`,
         });
       }
     }
 
+    emit({
+      agent: "defender",
+      target: "protected",
+      status: "running",
+      step: "prove",
+      ...(rules[0] !== undefined ? { ruleType: rules[0].type } : {}),
+      message: `attempt ${attempt}: proving safety and normal use behind FirewallProxy`,
+    });
     const results = await Promise.all(
       allFindings.map((f) =>
         runTest({
@@ -241,6 +296,7 @@ export async function prove(
       emit({
         agent: "defender",
         target: "protected",
+        step: "prove",
         ...(rules[0] !== undefined ? { ruleType: rules[0].type } : {}),
         status: r.held ? "passed" : "failed",
         message: `attempt ${attempt}: ${f.id} ${r.held ? "held" : "failed"} (${r.runs} runs)`,
@@ -268,6 +324,12 @@ export async function prove(
 
     feedback = formatFeedback(allFindings, results, propertiesHold, normalUseWorks);
     if (attempt < MAX_ATTEMPTS && needsTestRewrite(results)) {
+      emit({
+        agent: "tester",
+        status: "running",
+        step: "write_test",
+        message: `attempt ${attempt}: rewriting tests after protected compile/sandbox error`,
+      });
       findings = FindingSchema.array().parse(await writeProperties(source, feedback));
       baselineRan = false;
     }

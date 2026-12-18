@@ -4,6 +4,7 @@
   "agent": "system",
   "status": "idle",
   "message": "MOCK: foundation schema example. No run has started.",
+  "step": "read_contract",
   "txHash": "0x0000000000000000000000000000000000000000000000000000000000000000",
   "ruleType": "NO_REENTRANCY",
   "balanceWei": "0",
