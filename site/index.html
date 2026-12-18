@@ -647,8 +647,8 @@
   <header class="site-header">
     <div class="wrap inner">
       <a class="brand" href="#top">FIREWALL</a>
-      <nav class="nav" aria-label="Primary">
-        <a class="pill" href="#demo">Watch the demo</a>
+          <nav class="nav" aria-label="Primary">
+        <a class="pill js-watch-demo" href="#demo">Watch the demo</a>
         <a class="pill is-solid" id="nav-code" href="#">View code</a>
       </nav>
     </div>
@@ -668,7 +668,7 @@
             Foundry proves the bug, AI picks a protection rule, and the same test proves the fix.
           </p>
           <div class="actions">
-            <a class="pill is-solid" href="#demo">Watch the demo</a>
+            <a class="pill is-solid js-watch-demo" href="#demo">Watch the demo</a>
             <a class="pill" id="hero-code" href="#">View code</a>
           </div>
         </div>
@@ -929,12 +929,14 @@
   <script>
     /* —— Editable constants —— */
     const REPO_URL = "https://github.com/Nico23nexon/Hackathon_2026";
-    const TEAM_NAMES = ["TODO", "TODO", "TODO", "TODO"];
+    const TEAM_NAMES = ["Nico", "Aleksandar", "Lilia", "Max"];
     const FOUND = "7 / 8";
     const REALLY_PROTECTED = "4 / 8";
     const FALSE_ALARMS = "0 / 4";
-    const EXPLORER_LEFT = "";
-    const EXPLORER_RIGHT = "";
+    const EXPLORER_LEFT =
+      "https://testnet.snowtrace.io/tx/0x031f17fa782dde78f59fecb6bdd3d16a67957e3ac12cf5cec48f83630e9132e2";
+    const EXPLORER_RIGHT =
+      "https://testnet.snowtrace.io/tx/0xb15088110caa0aac17c5444b70c7ebb911bec1e1b9624e514c4edaf26bdd8487";
     const DONATE_ADDRESS = "";
 
     const VAULT_FRAMES = [
@@ -1094,9 +1096,11 @@
       const section = document.getElementById("demo");
       const slot = document.getElementById("demo-slot");
       const video = document.getElementById("demo-video");
-      const watchLinks = document.querySelectorAll('a[href="#demo"]');
+      const watchLinks = document.querySelectorAll(".js-watch-demo");
+      let hasVideo = false;
 
       function showVideo() {
+        hasVideo = true;
         section.hidden = false;
         slot.hidden = false;
         watchLinks.forEach((link) => {
@@ -1105,6 +1109,7 @@
       }
 
       function hideVideo() {
+        hasVideo = false;
         section.hidden = true;
         slot.hidden = true;
         watchLinks.forEach((link) => {
@@ -1112,7 +1117,23 @@
         });
       }
 
+      function playDemo(event) {
+        if (!hasVideo) return;
+        event.preventDefault();
+        section.scrollIntoView({ behavior: "smooth", block: "start" });
+        const start = () => {
+          video.currentTime = 0;
+          const play = video.play();
+          if (play && typeof play.catch === "function") play.catch(() => {});
+        };
+        if (video.readyState >= 2) start();
+        else video.addEventListener("loadeddata", start, { once: true });
+      }
+
       hideVideo();
+      watchLinks.forEach((link) => {
+        link.addEventListener("click", playDemo);
+      });
       video.addEventListener("loadeddata", showVideo, { once: true });
       video.addEventListener("error", hideVideo, { once: true });
       video.querySelector("source").addEventListener("error", hideVideo, { once: true });
