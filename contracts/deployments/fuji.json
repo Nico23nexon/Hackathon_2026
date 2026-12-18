@@ -1,0 +1,18 @@
+{
+  "local": false,
+  "network": "fuji",
+  "chainId": 43113,
+  "rpcUrl": "https://api.avax-test.network/ext/bc/C/rpc",
+  "admin": "0x4a0e8AD3401f9983d469d76579e5CB8dB9f46539",
+  "operator": "0xC8EFF0E0E90Ff10E1D57EcC77BC54Bd7912EAD32",
+  "implementation": "0xBE18E20955b8db84E45443EC13ECB9963ccCBA90",
+  "zeroRulesProxy": "0x1616590D4cA28691f13469c91cDBE16f657007fb",
+  "protectedProxy": "0x51c5d27c9444F1294e2F5e8B9C90de482147cb9C",
+  "zeroRulesActor": "0x40608Ee92c249F1DCC742Bbc304EdEf5D0080164",
+  "protectedActor": "0x77f2B182DabC77c5dADAFEc81D8C99210eC1B1c1",
+  "abis": {
+    "SampleBank": "out/SampleBank.sol/SampleBank.json",
+    "FirewallProxy": "out/FirewallProxy.sol/FirewallProxy.json",
+    "DemoActor": "out/DemoActor.sol/DemoActor.json"
+  }
+}
